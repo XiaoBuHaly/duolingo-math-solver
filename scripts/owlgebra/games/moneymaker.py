@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""赚钱达人（「数学小游戏」之一）。
+
+59 秒倒计时；每轮两张选项卡，顶部钞票 = 当前金额（图像绘制，无障碍树里没有）。
+选项卡形式：+$N / -$N（一张卡两行就相加）、+P% / -P%、×N、× a/b（树里拆成 ['×','5','3']）。
+做法：screenshot → apple-vision OCR 读一次当前金额（取上半屏的 $ 文本），之后自己跟踪；
+每轮算两种选择的结果金额，挑大的。play() 跑完整局。
+
+用法：python3 -m owlgebra.games.moneymaker
+"""
+import os, sys, time, re, json, subprocess, base64, tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # → scripts/ (duo.py)
+from duo import call
+from owlgebra import read, ev
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+
+def screenshot(path=None):
+    if path is None:
+        path = os.path.join(tempfile.gettempdir(), "owlgebra_moneymaker.jpg")
+    d = call("screenshot", {"scale": 1})
+    r = d.get("result", {})
+    data = r.get("data") or r.get("image")
+    open(path, "wb").write(base64.b64decode(data))
+    return path
+
+def ocr_blocks(path):
+    out = subprocess.run(["apple-vision", "ocr", path, "--compact"], capture_output=True, text=True, timeout=30)
+    return json.loads(out.stdout)["data"]["blocks"]
+
+def read_money():
+    """OCR the money bill (upper-middle of screen). Returns float or None."""
+    p = screenshot()
+    blocks = ocr_blocks(p)
+    best = None
+    for b in blocks:
+        txt = b.get("text", "")
+        m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)", txt)
+        if not m:
+            continue
+        x, y, w, h = b["bbox"]        # Vision bbox: origin bottom-left, y up
+        cy = y + h / 2
+        if cy > 0.45:                 # money bill sits in the upper half
+            best = float(m.group(1).replace(",", ""))
+    return best
+
+def options(els):
+    btns = [e for e in els if e["type"] == "Button" and e["w"] >= 100 and e["h"] >= 100 and e["cy"] < 760]
+    res = []
+    for b in btns:
+        inside = [t for t in els if t["type"] == "StaticText"
+                  and b["x"] - 2 <= t["cx"] <= b["x"] + b["w"] + 2
+                  and b["y"] - 2 <= t["cy"] <= b["y"] + b["h"] + 2 and ev(t)]
+        res.append((b, [ev(t) for t in inside]))
+    return res
+
+def outcome(txts, money):
+    """Money after applying an option. None if the option text is unknown."""
+    ts = [t.replace(" ", "") for t in txts]
+    val = money
+    i = 0
+    while i < len(ts):
+        t = ts[i]
+        if t == "×" and i + 2 < len(ts) and re.fullmatch(r"\d+", ts[i + 1]) and re.fullmatch(r"\d+", ts[i + 2]):
+            val = val * float(ts[i + 1]) / float(ts[i + 2]); i += 3; continue
+        m = re.match(r"^([+-]?)\$([\d,.]+)$", t)
+        if m:
+            v = float(m.group(2).replace(",", ""))
+            val = val + v if m.group(1) != "-" else val - v
+            i += 1; continue
+        m = re.match(r"^([+-])(\d+(?:\.\d+)?)%$", t)
+        if m:
+            p = float(m.group(2)) / 100
+            val = val * (1 + p if m.group(1) == "+" else 1 - p)
+            i += 1; continue
+        m = re.match(r"^×(\d+(?:\.\d+)?)$", t)
+        if m:
+            val = val * float(m.group(1)); i += 1; continue
+        return None
+    return val
+
+def play(max_rounds=80, verbose=True):
+    """Play one session. Returns final tracked money."""
+    money = read_money()
+    if money is None:
+        money = 0.0
+    if verbose:
+        print("start money:", money, flush=True)
+    rounds = 0
+    while rounds < max_rounds:
+        els, src = read()
+        opts = options(els)
+        if len(opts) < 2:
+            break
+        outs = [outcome(ts, money) for _, ts in opts]
+        if any(o is None for o in outs):
+            print("UNKNOWN OPTION:", [ts for _, ts in opts], "money", money)
+            return money
+        pick = 0 if outs[0] >= outs[1] else 1
+        if verbose:
+            print("money %.2f | %s -> %.2f | %s -> %.2f => pick %s"
+                  % (money, opts[0][1], outs[0], opts[1][1], outs[1], opts[pick][1]), flush=True)
+        call("tap", {"x": opts[pick][0]["cx"], "y": opts[pick][0]["cy"], "settle": False})
+        money = outs[pick]
+        rounds += 1
+        time.sleep(0.4)
+    return money
+
+if __name__ == "__main__":
+    m = play()
+    print("tracked final money:", m)

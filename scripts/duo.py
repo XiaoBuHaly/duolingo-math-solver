@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Helper for iCTRL calls via the ictrl CLI."""
+import os, json, subprocess, sys, re
+
+ICTRL = "sh /root/.ictrl/bin/ictrl.sh"
+
+_RPC = [None]
+
+def _get_rpc():
+    if _RPC[0] is None:
+        try:
+            import fastrpc
+            _RPC[0] = fastrpc.FastRPC()
+        except Exception:
+            _RPC[0] = False
+    return _RPC[0] or None
+
+def call(method, params=None, timeout=60):
+    # fast path: in-process persistent client (~0.2s/page_source vs ~0.75s CLI)
+    rpc = _get_rpc()
+    if rpc:
+        try:
+            return rpc.call(method, params or {}, timeout=timeout)
+        except Exception:
+            _RPC[0] = None
+            try:
+                if rpc.conn: rpc.conn.close()
+            except Exception:
+                pass
+    # fallback: CLI
+    cmd = ["sh", "/root/.ictrl/bin/ictrl.sh", "call", method]
+    if params is not None:
+        cmd.append(json.dumps(params, ensure_ascii=False))
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    txt = out.stdout.strip()
+    try:
+        d = json.loads(txt)
+    except Exception:
+        return {"raw": txt, "err": out.stderr}
+    return d
+
+def result_of(d):
+    return d.get("result", d)
+
+def page_source(visible=True, max_children=200):
+    d = call("page_source", {"visible_only": visible, "max_children": max_children})
+    r = d.get("result", {})
+    return r
+
+ELEM_RE = re.compile(r"^\s*(?P<type>[A-Za-z]+)(?:,\s*label:\s*'(?P<label>(?:[^'\\]|\\.)*)')?(?:,\s*value:\s*'(?P<value>(?:[^'\\]|\\.)*)')?(?:,\s*id:\s*'(?P<id>(?:[^'\\]|\\.)*)')?,\s*\{\{(?P<x>-?\d+),\s*(?P<y>-?\d+)\},\s*\{(?P<w>\d+),\s*(?P<h>\d+)\}\}\s*$")
+
+def parse(src):
+    out = []
+    for line in src.splitlines():
+        m = ELEM_RE.match(line)
+        if m:
+            g = m.groupdict()
+            out.append({
+                "type": g["type"],
+                "label": g["label"] or "",
+                "value": g["value"] or "",
+                "id": g["id"] or "",
+                "x": int(g["x"]), "y": int(g["y"]),
+                "w": int(g["w"]), "h": int(g["h"]),
+                "cx": int(g["x"]) + int(g["w"]) // 2,
+                "cy": int(g["y"]) + int(g["h"]) // 2,
+            })
+    return out
+
+def summary(src):
+    els = parse(src)
+    lines = []
+    for e in els:
+        if e["type"] in ("Other", "Window", "Application", "Toolbar"):
+            continue
+        lab = e["label"].replace("\u200e", "").strip()
+        extra = ""
+        if e["id"]:
+            extra += f" id={e['id']}"
+        if e["value"]:
+            extra += f" val={e['value']}"
+        lines.append(f"{e['type']} [{e['cx']},{e['cy']}] ({e['x']},{e['y']},{e['w']}x{e['h']}) {lab!r}{extra}")
+    return "\n".join(lines)
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "ps"
+    if cmd == "ps":
+        r = page_source()
+        print(summary(r.get("source", "")))
+    elif cmd == "tap":
+        x, y = int(sys.argv[2]), int(sys.argv[3])
+        d = call("tap", {"x": x, "y": y})
+        r = d.get("result", d)
+        print(json.dumps({k: r.get(k) for k in ("message", "hit", "hit_warning")}, ensure_ascii=False))
+        print("settle:", r.get("settle"))
+        if r.get("settle", {}).get("stable"):
+            src = page_source().get("source", "")
+            print(summary(src))
+    elif cmd == "shot":
+        d = call("screenshot", {"scale": 1})
+        r = d.get("result", {})
+        import base64
+        data = r.get("data") or r.get("image")
+        path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "shot.jpg")
+        open(path, "wb").write(base64.b64decode(data))
+        print("saved", path)

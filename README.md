@@ -1,0 +1,88 @@
+# duolingo-math-solver
+
+用 [iCTRL](https://github.com/OpenMinis/iCtrl)（XCUITest runner）操控 iPhone 上的
+**多邻国（Duolingo）数学课程**自动做题：本地 Python 求解器循环（读无障碍树 → 判题型 → 求值 → tap），
+循环里没有 LLM —— 模型只在写代码 / 补题型时出现。
+
+同时也是一个 Agent Skill：`SKILL.md` 是给 AI 读的操作说明（前置条件、核心循环、题型表、踩坑……）。
+
+## 能做什么
+
+- **学习路径**：「学习主题」里的算数题型，10 个 handler
+  选择正确答案 · 输入正确答案 · 在数线上标出答案 · 按规律找答案 · 选择配对 ·
+  选择所有匹配的选项 · 填入对应的 N 的倍数 · 完成这个等式 · 三题连答 · 在空格中输入正确答案（竖式）
+  （含挖空、竖排多行、中英混排标题等变体）
+- **数学小游戏**（独立一栏，跨主题）：连线凑数大作战 · 数学填字 · 赚钱达人 · 魔术方块
+- 快模式约 **3.2 s / 题**（单次 tap 的地板 ≈ 0.45 s，page_source ≈ 0.2–0.3 s）
+
+## 结构
+
+```
+SKILL.md                        Agent 操作说明（先读它）
+README.md
+references/
+  OPTIMIZATION_BRIEF.md         耗时档案 / 各题型流程 / 优化候选
+  MATH_GAMES_NOTES.md           数学小游戏玩法笔记
+scripts/
+  duo.py                        call()（FastRPC 优先 / CLI 回退）+ page_source + parse
+  fastrpc.py                    常驻 HMAC-SHA256 envelope RPC 客户端（读 ~/.ictrl/token.json）
+  runner.py                     顶层循环 + 超时/卡死自恢复
+  owlgebra/                     求解器包（owl + algebra）
+    __init__.py / __main__.py     python3 -m owlgebra [show|types|one|run N]
+    base.py                      iCTRL 原语：tap / drag / read / find_check / heading / flags
+    helpers.py                   表达式 / 挖空 / 选项 解析工具
+    registry.py                  @register 注册表 + solve_current 路由
+    state.py                     状态机 one_step / drive_step / drive / run
+    topics/                      学习主题（一级）+ 题型（二级，一题型一文件）
+      arithmetic/                  算术第 1 级 / 第 2 级
+      geometry/                    几何（占位）
+      algebra/                     代数（占位）
+    games/                       数学小游戏 —— 独立一栏，不属任何主题
+      connect.py                 连线凑数大作战（模板匹配 + DFS + drag）
+      mathcross.py               数学填字
+      moneymaker.py              赚钱达人
+      magiccube.py               魔术方块
+      digits_tpl.py              数字 1–9 模板（ASCII 位图：'#'/'.' 的 36×28 图，44 条）
+```
+
+## 用法
+
+```bash
+cd scripts
+python3 -m owlgebra show                 # 看当前屏（heading / 按钮 / 坐标）
+python3 -m owlgebra types                # 列出已注册的题型 handler
+python3 -u runner.py 500                 # 主循环做题
+python3 -m owlgebra.games.connect 85     # 连线凑数大作战（90 秒一局）
+python3 -m owlgebra.games.mathcross      # 数学填字（解析→求解）
+python3 -m owlgebra.games.moneymaker     # 赚钱达人（整局）
+python3 -m owlgebra.games.magiccube      # 魔术方块（解析→求解→拖拽）
+```
+
+## 前置条件
+
+- iPhone，iCTRL runner 正在运行且已配对（HTTP JSON-RPC，127.0.0.1:8200；`~/.ictrl/token.json`）
+- 多邻国 App（`com.duolingo.DuolingoMobile`）已登录、当前为 Math 课程；屏幕 393×852 pt
+- Python 3，numpy，Pillow；`apple-vision` CLI（只有「赚钱达人」读金额 OCR 用）
+
+## 加新题型
+
+在 `owlgebra/topics/<主题>/` 里新建一个文件（照抄现有文件的头），用 `@register(...)` 挂关键词：
+
+```python
+from ...base import *
+from ...helpers import *
+from ...registry import register
+
+@register("标题关键词", "english keyword", topic="算术")
+def solve_xxx(els, h=None):
+    ...
+    return True   # 已在屏幕上点完答案；认不出 → None；失败 → False
+```
+
+然后在同目录 `__init__.py` 里按优先级位置 import 它。`python3 -m owlgebra types` 可查看注册表。
+
+## 备注
+
+- 仅供学习 / 个人研究使用（请用自己的账号，遵守多邻国服务条款）。
+- 无障碍树读不到的自绘界面（连线棋盘等）才退回截图 + 模板匹配。
+- 相关： [iCTRL](https://github.com/OpenMinis/iCtrl) · [Minis](https://github.com/OpenMinis)
