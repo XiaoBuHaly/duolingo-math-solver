@@ -317,10 +317,16 @@ def _hands_for_disk(comps, d):
     短的是时针、长的是分针；角度取簇内圆形均值。
     """
     cx, cy = d["cx"], d["cy"]
-    pts = []
+    # 指针候选：钟心附近（<60px）最大的 2 个连通块（数字小块会被刷掉）
+    cands = []
     for c in comps:
-        if c is d or c["n"] < 150:
+        if c is d:
             continue
+        if math.hypot(c["cx"] - cx, c["cy"] - cy) < 60 and c["n"] >= 60:
+            cands.append((c["n"], c))
+    cands.sort(key=lambda t: -t[0])
+    pts = []
+    for _, c in cands[:2]:
         for p in c["pts"]:
             r = math.hypot(p[0] - cx, p[1] - cy)
             if 12 <= r <= 100:
