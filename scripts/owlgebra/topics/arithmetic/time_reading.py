@@ -105,8 +105,21 @@ def cn2int(s):
 
 
 def parse_cn_time(s):
-    """'十点一刻' → (10, 15)；'三点半' → (3, 30)；'八点零五分' → (8, 5)。"""
+    """'十点一刻' → (10, 15)；'三点半' → (3, 30)；'八点零五分' → (8, 5)；'差一刻两点' → (1, 45)。"""
     s = (s or "").strip().replace("时", "点").replace("：", ":")
+    # 「差一刻两点」= 两点差一刻 = 1:45；「差五分三点」= 2:55
+    m = re.match(r"^差(.*?)([零〇一二两三四五六七八九十\d]+点.*)$", s)
+    if m:
+        delta_s, rest = m.group(1), m.group(2)
+        base = parse_cn_time(rest)
+        if base:
+            if "刻" in delta_s:
+                k = cn2int(delta_s.replace("刻", "")) or 1
+                delta = k * 15
+            else:
+                delta = cn2int(delta_s.replace("分", "")) or 0
+            total = (base[0] * 60 + base[1] - delta) % 720
+            return (total // 60 or 12, total % 60)
     m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", s)
     if m:
         return int(m.group(1)), int(m.group(2))
@@ -203,12 +216,14 @@ def _hand_tip(shot_path, cx, cy, deg, tol=8):
 
 
 def _drag_hand_tip(cx, cy, tip, from_deg, to_deg, n=12, duration=0.9):
-    """从指尖起手（起点在指尖往内 15% 处，避免按在箭头边缘没反应），沿弧线拖到 to_deg。"""
+    """从指针上起手（起点 = 聚类角度 from_deg 上、0.6×tip 半径处），沿弧线拖到 to_deg。
+
+    起点别贴着箭头边（会没反应），也别太靠中心（两针靠近时可能碰到另一根）。
+    """
     r = min(max(tip[0] - 4, 18), 75)
     d = (to_deg - from_deg + 180) % 360 - 180
-    # 起点：指尖方向、半径 0.85*tip_r
-    ang0 = math.degrees(math.atan2(tip[1] - cx, -(tip[2] - cy))) % 360
-    x0, y0 = _pt(cx, cy, max(tip[0] * 0.85, 18), ang0)
+    grab_r = min(max(tip[0] * 0.6, 20), 60)
+    x0, y0 = _pt(cx, cy, grab_r, from_deg)
     pts = [{"x": x0, "y": y0}]
     for i in range(1, n + 1):
         x, y = _pt(cx, cy, r, from_deg + d * i / n)
@@ -261,6 +276,7 @@ def solve_set_clock(els, h=None):
             tip = mtip if which == "m" else htip
             if tip is None:
                 print("  no tip for", which); break
+            print("  [%s] try#%d tip r=%.0f at (%d,%d) cur=%.0f tgt=%.0f" % (which, attempt, tip[0], tip[1], tip[2], cur, tgt))
             if attempt >= 1 and abs((tgt - cur + 180) % 360 - 180) < 20:
                 # 小角度：从指尖甩过 30° 再回拨
                 _drag_hand_tip(cx, cy, tip, cur, tgt + 30)
@@ -501,7 +517,7 @@ def _clock_state_tips(path):
     res = []
     for k in (0, 1):
         tip = max(g[k], key=lambda tq: tq[1][2])[1]
-        res.append((tip[2], cmean(g[k]), (tip[0], tip[1], tip[2])))
+        res.append((tip[2], cmean(g[k]), (tip[2], tip[0], tip[1])))   # tip = (r, x, y)
     res.sort(key=lambda t: t[0])    # 短=时针, 长=分针
     hdeg, mdeg = res[0][1], res[1][1]
     return cx, cy, hdeg, mdeg, res[0][2], res[1][2]
