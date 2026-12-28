@@ -52,7 +52,9 @@ def solve_equation(els, h=None):
                     print("  build", expr, "=", target)
                     for i in range(k):
                         tap(nums[idxs[i]]["cx"], nums[idxs[i]]["cy"])
+                        time.sleep(0.2)
                         if i < k - 1:
                             tap(ops[opidx[i]]["cx"], ops[opidx[i]]["cy"])
+                            time.sleep(0.2)
                     return True
     return None
