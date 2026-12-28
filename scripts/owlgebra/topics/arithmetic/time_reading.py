@@ -281,6 +281,15 @@ def hour_minutes(hdeg, mdeg):
         return 0
     return clock_to_minutes(hdeg, mdeg)
 
+def minute_value(hdeg, mdeg):
+    """「这是多少分钟？」：分钟数 0–59。一根针指着 12 时，另一根就是分针（避免针长判反）。"""
+    dh = _angdiff(hdeg, 0.0); dm = _angdiff(mdeg, 0.0)
+    if dh <= 10 and dm > 10:
+        return round(mdeg / 6.0) % 60
+    if dm <= 10 and dh > 10:
+        return round(hdeg / 6.0) % 60
+    return round(mdeg / 6.0) % 60
+
 
 
 def clock_to_minutes(hour_deg, minute_deg):
@@ -477,7 +486,7 @@ def _set_clock_on_timeline(els, mode="auto"):
         print("  timeline: clocks found", len(clocks))
         return None
     cx, cy, hdeg, mdeg = clocks[0]
-    tgt = clock_to_minutes(hdeg, mdeg) % 60 if mode == "minutes" else hour_minutes(hdeg, mdeg)
+    tgt = minute_value(hdeg, mdeg) if mode == "minutes" else hour_minutes(hdeg, mdeg)
     print("  timeline: clock %s (mode %s); ticks %s" % (fmt_time(clock_to_minutes(hdeg, mdeg)), mode, list(zip(vals, xs))))
     # 找滑块：下部最大的蓝色块
     comps = _blue_comps(a, 600, 760)
@@ -555,7 +564,7 @@ def solve_hours_from_pic(els, h=None):
         return None
     cx, cy, hdeg, mdeg = cl[0]
     if "分钟" in (h or ""):
-        mm = clock_to_minutes(hdeg, mdeg) % 60
+        mm = minute_value(hdeg, mdeg)
         print("  hours-from-pic: clock minute", mm, "(hour %.0f min %.0f)" % (hdeg, mdeg))
         return _answers(els, str(mm))
     mins = hour_minutes(hdeg, mdeg)
