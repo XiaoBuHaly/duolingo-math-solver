@@ -259,6 +259,26 @@ def read_two_clocks(path):
     return cl
 
 
+def _angdiff(a, b):
+    return abs((a - b + 180) % 360 - 180)
+
+
+def hour_minutes(hdeg, mdeg):
+    """整点题的稳健读法：若一根针指向 12（±10°）→ 另一根就是时针（整点）。
+
+    是整点 → 返回 hour*60；否则退回 clock_to_minutes。
+    """
+    dh = _angdiff(hdeg, 0.0); dm = _angdiff(mdeg, 0.0)
+    if dm <= 10 and dh > 10:
+        return (round(hdeg / 30.0) % 12) * 60
+    if dh <= 10 and dm > 10:
+        return (round(mdeg / 30.0) % 12) * 60
+    if dh <= 10 and dm <= 10:
+        return 0
+    return clock_to_minutes(hdeg, mdeg)
+
+
+
 def clock_to_minutes(hour_deg, minute_deg):
     minute = round(minute_deg / 6.0) % 60
     hour = round(hour_deg / 30.0 - minute / 60.0) % 12
@@ -450,7 +470,7 @@ def _set_clock_on_timeline(els):
         print("  timeline: clocks found", len(clocks))
         return None
     cx, cy, hdeg, mdeg = clocks[0]
-    tgt = clock_to_minutes(hdeg, mdeg)
+    tgt = hour_minutes(hdeg, mdeg)
     print("  timeline: clock %s; ticks %s" % (fmt_time(tgt), list(zip([fmt_time(v) for v in vals], xs))))
     # 找滑块：下部最大的蓝色块
     comps = _blue_comps(a, 600, 760)
@@ -521,7 +541,7 @@ def solve_hours_from_pic(els, h=None):
         print("  hours-from-pic: clocks", len(cl))
         return None
     cx, cy, hdeg, mdeg = cl[0]
-    mins = clock_to_minutes(hdeg, mdeg)
+    mins = hour_minutes(hdeg, mdeg)
     print("  hours-from-pic: clock", fmt_time(mins), "(hour %.0f min %.0f)" % (hdeg, mdeg))
     hh = mins // 60
     if mins % 60 != 0:
