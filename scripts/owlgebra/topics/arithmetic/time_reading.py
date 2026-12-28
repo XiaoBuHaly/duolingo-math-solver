@@ -181,6 +181,39 @@ def _settle_hand(cx, cy, r, cur, tgt, tol=4, tries=4, shot=None):
     return cur
 
 
+def _hand_tip(shot_path, cx, cy, deg, tol=15):
+    """在钟面截图里找该角度（±tol°）方向上最远的蓝色像素 → (r, x, y) 或 None。用指尖抓更准。"""
+    a = np.asarray(Image.open(shot_path).convert("RGB")).astype(int)
+    m = (a[:, :, 2] > 150) & (a[:, :, 2] - a[:, :, 0] > 60)
+    H, W = m.shape
+    best = None
+    y0, y1 = max(0, int(cy - 100)), min(H, int(cy + 100))
+    x0, x1 = max(0, int(cx - 100)), min(W, int(cx + 100))
+    sub = np.argwhere(m[y0:y1, x0:x1])
+    for dy, dx in sub:
+        y = y0 + dy; x = x0 + dx
+        r = math.hypot(x - cx, y - cy)
+        if r < 12 or r > 100:
+            continue
+        ang = math.degrees(math.atan2(x - cx, -(y - cy))) % 360
+        if abs((ang - deg + 180) % 360 - 180) <= tol:
+            if best is None or r > best[0]:
+                best = (r, int(x), int(y))
+    return best
+
+
+def _drag_hand_tip(cx, cy, tip, from_deg, to_deg, n=12, duration=0.9):
+    """从指尖点起手，沿弧线拖到 to_deg。"""
+    r = min(max(tip[0] - 4, 18), 75)
+    d = (to_deg - from_deg + 180) % 360 - 180
+    pts = [{"x": tip[1], "y": tip[2]}]
+    for i in range(1, n + 1):
+        x, y = _pt(cx, cy, r, from_deg + d * i / n)
+        pts.append({"x": x, "y": y})
+    call("drag", {"points": pts, "duration": duration, "settle": False})
+    time.sleep(0.35)
+
+
 def _near(a, b, tol=8):
     return abs((a - b + 180) % 360 - 180) <= tol
 
@@ -216,20 +249,24 @@ def solve_set_clock(els, h=None):
     tgt_h = ((hh % 12) * 30 + mm * 0.5) % 360          # 时针含分钟偏移（3:29 → 104.5°）
     def _settle(which):
         nonlocal cx, cy, hdeg, mdeg
-        r = 60 if which == "m" else 30
         tgt = tgt_m if which == "m" else tgt_h
         cur = mdeg if which == "m" else hdeg
         for attempt in range(4):
             if _near(cur, tgt, tol=4):
                 break
+            shot = _shot_clock()
+            tip = _hand_tip(shot, cx, cy, cur)
+            if tip is None:
+                print("  no tip found for", which, round(cur)); break
             if attempt >= 1 and abs((tgt - cur + 180) % 360 - 180) < 20:
-                # 小角度：先甩过 30° 再回拨
-                _drag_hand(cx, cy, r, cur, tgt + 30)
+                # 小角度：从指尖甩过 30° 再回拨
+                _drag_hand_tip(cx, cy, tip, cur, tgt + 30)
                 st = _clock_state(_shot_clock())
                 if st:
                     cx, cy, hdeg, mdeg = st
                     cur = mdeg if which == "m" else hdeg
-            _drag_hand(cx, cy, r, cur, tgt)
+                    tip = _hand_tip(_shot_clock(), cx, cy, cur) or tip
+            _drag_hand_tip(cx, cy, tip, cur, tgt)
             st = _clock_state(_shot_clock())
             if st:
                 cx, cy, hdeg, mdeg = st
