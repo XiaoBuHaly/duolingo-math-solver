@@ -4,6 +4,7 @@
 import re
 
 from ...base import *
+from ...helpers import *
 
 
 def parse_time_text(s):
@@ -56,4 +57,346 @@ def solve_clock_pattern(opts, pairs):
             if v == nxt:
                 tap(b["cx"], b["cy"])
                 return True
+    return None
+
+
+# ---------------- 「标出以下时间」：拖指针到目标时间 ----------------
+import base64
+import math
+import os
+import tempfile
+
+import numpy as np
+from PIL import Image
+
+from ...registry import register
+
+_CN = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+       "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def cn2int(s):
+    """中文数字（≤99）→ int：'十'=10, '十五'=15, '二十'=20, '四十五'=45, '零五'=5。"""
+    s = (s or "").strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    if s[0] in ("零", "〇") and len(s) == 2 and s[1] in _CN:
+        return _CN[s[1]]
+    if "十" in s:
+        a, b = s.split("十", 1)
+        tens = _CN.get(a, None) if a else 1
+        ones = _CN.get(b, 0) if b else 0
+        if tens is None:
+            return None
+        return tens * 10 + ones
+    if len(s) == 1 and s in _CN:
+        return _CN[s]
+    return None
+
+
+def parse_cn_time(s):
+    """'十点一刻' → (10, 15)；'三点半' → (3, 30)；'八点零五分' → (8, 5)。"""
+    s = (s or "").strip().replace("时", "点").replace("：", ":")
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", s)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    m = re.match(r"^(.*?)点(.*)$", s)
+    if not m:
+        return None
+    hh = cn2int(m.group(1))
+    rest = m.group(2).strip()
+    if hh is None:
+        return None
+    if rest in ("", "整", "钟"):
+        mm = 0
+    elif rest == "半":
+        mm = 30
+    elif "刻" in rest:
+        n = rest.replace("刻", "")
+        k = cn2int(n) if n else 1
+        if k is None:
+            return None
+        mm = k * 15
+    elif rest.endswith("分"):
+        mm = cn2int(rest[:-1])
+    elif rest.endswith("分") is False and cn2int(rest) is not None:
+        mm = cn2int(rest)
+    else:
+        return None
+    if mm is None:
+        return None
+    return hh % 12, mm
+
+
+def _shot_clock():
+    d = call("screenshot", {"scale": 1})
+    r = d.get("result", {})
+    data = r.get("data") or r.get("image")
+    p = os.path.join(tempfile.gettempdir(), "owlgebra_clock.jpg")
+    open(p, "wb").write(base64.b64decode(data))
+    return p
+
+
+def _clock_state(path):
+    """从截图找钟心 + 时针/分针角度（0..360 从 12 点顺时针）。
+
+    蓝像素连通块：最"方"（填充率高）的大块 = 中心圆盘；离中心远的大块 = 指针（长的=分针）。
+    → (cx, cy, hour_deg, minute_deg)
+    """
+    a = np.asarray(Image.open(path).convert("RGB")).astype(int)
+    m = (a[:, :, 2] > 150) & (a[:, :, 2] - a[:, :, 0] > 60)
+    m = m[300:700, 20:380]
+    H, W = m.shape
+    vis = np.zeros((H, W), bool)
+    comps = []
+    for yy in range(H):
+        for xx in range(W):
+            if m[yy, xx] and not vis[yy, xx]:
+                stack = [(yy, xx)]
+                vis[yy, xx] = True
+                pts = []
+                while stack:
+                    py, px = stack.pop()
+                    pts.append((py, px))
+                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        ny, nx = py + dy, px + dx
+                        if 0 <= ny < H and 0 <= nx < W and m[ny, nx] and not vis[ny, nx]:
+                            vis[ny, nx] = True
+                            stack.append((ny, nx))
+                if len(pts) < 300:
+                    continue
+                ys = [p[0] for p in pts]
+                xs = [p[1] for p in pts]
+                comps.append({
+                    "n": len(pts),
+                    "cx": sum(xs) / len(xs) + 20,
+                    "cy": sum(ys) / len(ys) + 300,
+                    "fill": len(pts) / ((max(xs) - min(xs) + 1) * (max(ys) - min(ys) + 1)),
+                    "pts": [(x + 20, y + 300) for y, x in pts],
+                })
+    if not comps:
+        return None
+    disk = max(comps, key=lambda c: c["fill"])
+    cx, cy = disk["cx"], disk["cy"]
+    hands = []
+    for c in comps:
+        if c is disk:
+            continue
+        # 离中心的最远点 → 指针方向
+        far = max(c["pts"], key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
+        dist = math.hypot(far[0] - cx, far[1] - cy)
+        if dist < 25:
+            continue
+        deg = math.degrees(math.atan2(far[0] - cx, -(far[1] - cy))) % 360
+        hands.append((dist, deg))
+    if len(hands) < 2:
+        return None
+    hands.sort()
+    hour_deg = hands[-2][1] if False else min(hands, key=lambda t: t[0])[1]
+    minute_deg = max(hands, key=lambda t: t[0])[1]
+    return cx, cy, hour_deg, minute_deg
+
+
+def _pt(cx, cy, r, deg):
+    t = math.radians(deg)
+    return int(round(cx + r * math.sin(t))), int(round(cy - r * math.cos(t)))
+
+
+def _drag_hand(cx, cy, r, from_deg, to_deg):
+    d = (to_deg - from_deg + 180) % 360 - 180
+    n = 6
+    pts = []
+    for i in range(n + 1):
+        x, y = _pt(cx, cy, r, from_deg + d * i / n)
+        pts.append({"x": x, "y": y})
+    call("drag", {"points": pts, "duration": 0.8, "settle": False})
+    time.sleep(0.3)
+
+
+def _near(a, b, tol=8):
+    return abs((a - b + 180) % 360 - 180) <= tol
+
+
+@register("标出以下时间", "set the time", topic="算术")
+def solve_set_clock(els, h=None):
+    """读「十点一刻」→ 把钟面上的分针/时针拖到对应角度 → 返回 True（one_step 会点检查）。"""
+    texts = [ev(e) for e in els if e["type"] == "StaticText" and 190 < e["cy"] < 300 and ev(e)]
+    if not texts:
+        return None
+    tgt = parse_cn_time(texts[0])
+    if not tgt:
+        print("  clock: cannot parse time", texts)
+        return None
+    hh, mm = tgt
+    print("  clock target:", texts[0], "->", hh, mm)
+    st = _clock_state(_shot_clock())
+    if not st:
+        return None
+    cx, cy, hdeg, mdeg = st
+    print("  clock state: center %.0f,%.0f hour %.0f min %.0f" % (cx, cy, hdeg, mdeg))
+    tgt_m = (mm * 6) % 360
+    tgt_h = ((hh % 12) * 30) % 360
+    if not _near(mdeg, tgt_m):
+        _drag_hand(cx, cy, 60, mdeg, tgt_m)
+        st = _clock_state(_shot_clock())
+        if st:
+            cx, cy, hdeg, mdeg = st
+            print("  after minute drag: hour %.0f min %.0f" % (hdeg, mdeg))
+    if not _near(hdeg, tgt_h):
+        _drag_hand(cx, cy, 30, hdeg, tgt_h)
+        st = _clock_state(_shot_clock())
+        if st:
+            cx, cy, hdeg, mdeg = st
+            print("  after hour drag: hour %.0f min %.0f" % (hdeg, mdeg))
+    return True
+
+
+# ---------------- 「过了多少小时？」：两个钟（开始/结束）读数求差 ----------------
+def _blue_comps(a, y0, y1):
+    from collections import deque
+    m = (a[:, :, 2] > 150) & (a[:, :, 2] - a[:, :, 0] > 60)
+    mm = np.zeros_like(m)
+    mm[y0:y1] = m[y0:y1]
+    H, W = mm.shape
+    vis = np.zeros_like(mm, bool)
+    comps = []
+    for yy in range(y0, y1):
+        for xx in range(W):
+            if mm[yy, xx] and not vis[yy, xx]:
+                q = deque([(yy, xx)]); vis[yy, xx] = True; pts = []
+                while q:
+                    py, px = q.popleft(); pts.append((py, px))
+                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        ny, nx = py + dy, px + dx
+                        if 0 <= ny < H and 0 <= nx < W and mm[ny, nx] and not vis[ny, nx]:
+                            vis[ny, nx] = True; q.append((ny, nx))
+                if len(pts) < 80:
+                    continue
+                xs = [p[1] for p in pts]; ys = [p[0] for p in pts]
+                w = max(xs) - min(xs) + 1; h = max(ys) - min(ys) + 1
+                comps.append(dict(n=len(pts), cx=sum(xs) / len(xs), cy=sum(ys) / len(ys),
+                                  fill=len(pts) / (w * h), pts=[(p[1], p[0]) for p in pts]))
+    return comps
+
+
+def read_two_clocks(path):
+    """从截图读两个钟（开始/结束）→ [(cx, cy, hour_angle, minute_angle), …]（按 x 排序）。"""
+    a = np.asarray(Image.open(path).convert("RGB")).astype(int)
+    cl = _clocks_from_comps(a, 180, 470)
+    if len(cl) != 2:
+        return None
+    cl.sort(key=lambda t: t[0])
+    return cl
+
+
+def clock_to_minutes(hour_deg, minute_deg):
+    minute = round(minute_deg / 6.0) % 60
+    hour = round(hour_deg / 30.0 - minute / 60.0) % 12
+    return hour * 60 + minute
+
+
+def _answers(els, val):
+    """在当前聚焦 TextField 里输入 val（先 tap 聚焦）。"""
+    tfs = [e for e in els if e["type"] == "TextField"]
+    if not tfs:
+        return False
+    tap(tfs[0]["cx"], tfs[0]["cy"])
+    time.sleep(0.2)
+    if type_text(str(val)) is None:
+        return False
+    return True
+
+
+@register("过了多少", "how much time", "how many hours", "how many minutes", topic="算术")
+def solve_elapsed(els, h=None):
+    hh = h or ""
+    print("  elapsed:", hh)
+    st = read_two_clocks(_shot_clock())
+    if not st:
+        print("  elapsed: cannot read two clocks")
+        return None
+    m0 = clock_to_minutes(st[0][2], st[0][3])
+    m1 = clock_to_minutes(st[1][2], st[1][3])
+    d = (m1 - m0) % (12 * 60)
+    print("  clocks: %d -> %s, %d -> %s  diff=%d min" %
+          (m0, "%02d:%02d" % (m0 // 60, m0 % 60), m1, "%02d:%02d" % (m1 // 60, m1 % 60), d))
+    if "小时" in hh:
+        val = d / 60.0
+        if abs(val - round(val)) < 1e-6:
+            val = int(round(val))
+        else:
+            val = ("%g" % round(val, 2))
+    else:
+        val = d if "分钟" in hh else (d // 60 if d % 60 == 0 else d)
+    print("  elapsed answer:", val)
+    return _answers(els, val)
+
+
+# ---------------- 「选择匹配的选项」：屏幕上一个大钟 → 选对应时间的选项卡 ----------------
+def _disks(comps):
+    """钟心圆盘：填充率高（≈圆）、近方形、够大（排除数字/指针）。"""
+    out = []
+    for c in comps:
+        xs = [p[0] for p in c["pts"]]; ys = [p[1] for p in c["pts"]]
+        w = max(xs) - min(xs) + 1; h = max(ys) - min(ys) + 1
+        if c["n"] >= 200 and c["fill"] >= 0.62 and 0.75 <= w / h <= 1.33:
+            out.append(c)
+    return out
+
+
+def _clocks_from_comps(a, y0, y1):
+    comps = _blue_comps(a, y0, y1)
+    disks = _disks(comps)
+    if not disks:
+        return []
+    disks.sort(key=lambda c: c["cx"])
+    out = []
+    for d in disks:
+        cx, cy = d["cx"], d["cy"]
+        hands = []
+        for c in comps:
+            if c is d:
+                continue
+            dist = math.hypot(c["cx"] - cx, c["cy"] - cy)
+            if not (12 < dist < 90):
+                continue
+            far = max(c["pts"], key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
+            ang = math.degrees(math.atan2(far[0] - cx, -(far[1] - cy))) % 360
+            hands.append((math.hypot(far[0] - cx, far[1] - cy), ang))
+        if len(hands) < 2:
+            continue
+        hands.sort()
+        out.append((cx, cy, hands[0][1], hands[-1][1]))
+    return out
+
+
+def fmt_time(minutes):
+    hh = minutes // 60; mm = minutes % 60
+    if hh == 0:
+        hh = 12
+    return "%d:%02d" % (hh, mm)
+
+
+@register("选择匹配的选项", "select the matching", "choose the matching", topic="算术")
+def solve_clock_matching(els, h=None):
+    opts = parse_options(els)
+    if not opts or not any(":" in t for _, t in opts):
+        return None
+    a = np.asarray(Image.open(_shot_clock()).convert("RGB")).astype(int)
+    clocks = _clocks_from_comps(a, 150, 500)
+    if len(clocks) != 1:
+        print("  clock matching: found", len(clocks), "clocks")
+        return None
+    cx, cy, hdeg, mdeg = clocks[0]
+    mins = clock_to_minutes(hdeg, mdeg)
+    want = fmt_time(mins)
+    print("  clock matching: read %s (hour %.0f min %.0f)" % (want, hdeg, mdeg))
+    for b, t in opts:
+        t2 = t.strip().replace("：", ":")
+        if t2 == want or t2.lstrip("0") == want:
+            tap(b["cx"], b["cy"])
+            return True
+    print("  no option matches", want, [t for _, t in opts])
     return None
