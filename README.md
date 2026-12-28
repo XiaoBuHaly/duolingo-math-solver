@@ -1,24 +1,35 @@
 # duolingo-math-solver
 
-用 [iCTRL](https://github.com/OpenMinis/iCtrl)（XCUITest runner）操控 iPhone 上的
-**多邻国（Duolingo）数学课程**自动做题：本地 Python 求解器循环（读无障碍树 → 判题型 → 求值 → tap），
-循环里没有 LLM —— 模型只在写代码 / 补题型时出现。
+**An AI Agent Skill** — 让 AI Agent 通过 [iCTRL](https://github.com/OpenMinis/iCtrl) 在 iPhone 上自动做多邻国（Duolingo）数学课程。
 
-同时也是一个 Agent Skill：`SKILL.md` 是给 AI 读的操作说明（前置条件、核心循环、题型表、踩坑……）。
+- `SKILL.md` 是这个 skill 的定义（YAML frontmatter `name` / `description` / `triggers` + 操作说明；Minis / Claude Skills 通用格式）
+- `scripts/` 是它自带的工具：确定性的本地 Python 求解器（读无障碍树 → 判题型 → 求值 → tap）。
+  循环里没有 LLM —— 模型只在写代码 / 补题型时出现
+
+> **Who is this for:** AI agents（例如带 iCTRL 的 Minis on iPhone）。
+> 人类也可以照着 `SKILL.md` 跑脚本、当参考实现用，但它不是面向人类的独立 App。
+
+## 作为 Skill 使用
+
+1. 把整个目录放进 skill 目录：
+   - Minis（iPhone）：`/var/minis/skills/duolingo-math-solver/`
+   - Claude Code：`~/.claude/skills/duolingo-math-solver/`
+2. Agent 命中 `SKILL.md` 的 description（“去多邻国把…单元做完 / 自动做题 / 刷数学”）时会加载它
+3. **先读 `SKILL.md`**：前置条件、核心循环、题型 → handler 表、踩坑、unknown 兜底、怎么加新题型
 
 ## 能做什么
 
-- **学习路径**：「学习主题」里的算数题型，10 个 handler
+- **学习路径**（「学习主题」→ 算术）10 个题型 handler：
   选择正确答案 · 输入正确答案 · 在数线上标出答案 · 按规律找答案 · 选择配对 ·
   选择所有匹配的选项 · 填入对应的 N 的倍数 · 完成这个等式 · 三题连答 · 在空格中输入正确答案（竖式）
   （含挖空、竖排多行、中英混排标题等变体）
 - **数学小游戏**（独立一栏，跨主题）：连线凑数大作战 · 数学填字 · 赚钱达人 · 魔术方块
 - 快模式约 **3.2 s / 题**（单次 tap 的地板 ≈ 0.45 s，page_source ≈ 0.2–0.3 s）
 
-## 结构
+## 目录
 
 ```
-SKILL.md                        Agent 操作说明（先读它）
+SKILL.md                        skill 定义 + 操作说明（先读它）
 README.md
 references/
   OPTIMIZATION_BRIEF.md         耗时档案 / 各题型流程 / 优化候选
@@ -45,7 +56,7 @@ scripts/
       digits_tpl.py              数字 1–9 模板（ASCII 位图：'#'/'.' 的 36×28 图，44 条）
 ```
 
-## 用法
+## 快速开始（手工调试 / 开发时）
 
 ```bash
 cd scripts
