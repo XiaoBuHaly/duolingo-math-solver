@@ -101,6 +101,12 @@ def drive_step():
         from .games import mathcross
         if mathcross.play(els):
             return "mathcross"
+    # 连线凑数大作战（路径节点）：标题「连线…数字」+ 自绘棋盘「？？？」
+    if chk is None and "连线" in heading(els) and any(ev(e) == "？？？" for e in els):
+        from .games import connect
+        print("  connect: auto-play")
+        connect.main(88)
+        return "connect"
     # lesson complete (claim xp)
     for e in els:
         if e["type"] == "Button" and ("领取经验" in ev(e) or e["id"] == "session_complete_continue"):

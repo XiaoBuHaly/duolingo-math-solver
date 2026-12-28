@@ -42,6 +42,10 @@ def solve_clock_pattern(opts, pairs):
     if qleft is None:
         return None
     qv = parse_time_text(qleft)
+    if qv is None:
+        m = re.search(r"(\d+)\s*小时", qleft)
+        if m:
+            qv = (int(m.group(1)) % 12) * 60
     parsed = [(b, t, parse_clock_label(t)) for b, t in opts]
     if qv is not None:
         for b, t, v in parsed:
