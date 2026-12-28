@@ -39,6 +39,9 @@ def solve_match(els, h=None):
         v = parse_clock_label(t)
         if v is not None:
             return ("t", v)
+        m = re.match(r"^(\d+)\s*小时$", t.strip())
+        if m:
+            return ("t", (int(m.group(1)) % 12) * 60)
         return None
 
     used = set()
