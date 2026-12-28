@@ -469,3 +469,32 @@ def _set_clock_on_timeline(els):
     call("drag", {"points": pts, "duration": 0.8, "settle": False})
     time.sleep(0.3)
     return True
+
+
+@register("这是几点", "what time is it", "what time", topic="算术")
+def solve_what_time(els, h=None):
+    """钟面图 + 输入框 + 带「:」的数字键盘 → 读钟 → 输入 H:MM。"""
+    a = np.asarray(Image.open(_shot_clock()).convert("RGB")).astype(int)
+    clocks = _clocks_from_comps(a, 150, 470)
+    if len(clocks) != 1:
+        print("  what-time: clocks", len(clocks))
+        return None
+    cx, cy, hdeg, mdeg = clocks[0]
+    mins = clock_to_minutes(hdeg, mdeg)
+    want = fmt_time(mins)
+    print("  what-time: read", want, "(hour %.0f min %.0f)" % (hdeg, mdeg))
+    tfs = [e for e in els if e["type"] == "TextField"]
+    if not tfs:
+        return None
+    tap(tfs[0]["cx"], tfs[0]["cy"])
+    time.sleep(0.2)
+    r = type_text(want)
+    if r is None:
+        # 回退：逐键输入（含 : 键）
+        km = {ev(e): e for e in els if e["type"] == "Button" and ev(e) in list("0123456789:") and e["cy"] > 600}
+        for ch in want:
+            k = km.get(ch)
+            if not k:
+                print("  what-time: no key", ch); return False
+            tap(k["cx"], k["cy"])
+    return True
