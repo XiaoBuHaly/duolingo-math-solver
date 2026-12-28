@@ -449,8 +449,11 @@ def solve_clock_matching(els, h=None):
     return None
 
 
-def _set_clock_on_timeline(els):
-    """钟面 + 时间数线变体：读钟面时间 → 在数线上把滑块拖到该时间。"""
+def _set_clock_on_timeline(els, mode="auto"):
+    """钟面 + 时间数线变体：读钟面时间 → 在数线上把滑块拖到该时间。
+
+    mode: "minutes" = 「这是多少分钟？」（读分钟数 0–60）；否则按小时/时刻读。
+    """
     labels = [e for e in els if e["type"] == "StaticText" and 500 < e["cy"] < 620 and re.fullmatch(r"\d{1,2}(:\d{2})?", ev(e))]
     labels.sort(key=lambda e: e["x"])
     if len(labels) < 2:
@@ -474,8 +477,8 @@ def _set_clock_on_timeline(els):
         print("  timeline: clocks found", len(clocks))
         return None
     cx, cy, hdeg, mdeg = clocks[0]
-    tgt = hour_minutes(hdeg, mdeg)
-    print("  timeline: clock %s; ticks %s" % (fmt_time(tgt), list(zip([fmt_time(v) for v in vals], xs))))
+    tgt = clock_to_minutes(hdeg, mdeg) % 60 if mode == "minutes" else hour_minutes(hdeg, mdeg)
+    print("  timeline: clock %s (mode %s); ticks %s" % (fmt_time(clock_to_minutes(hdeg, mdeg)), mode, list(zip(vals, xs))))
     # 找滑块：下部最大的蓝色块
     comps = _blue_comps(a, 600, 760)
     if not comps:
@@ -530,10 +533,16 @@ def solve_what_time(els, h=None):
     return True
 
 
-@register("这是多少小时", "这是多少分钟", "how many hours is", "how many minutes is", topic="算术")
+@register("这是多少小时", "how many hours is", topic="算术")
 def solve_hour_on_timeline(els, h=None):
-    """钟面 + 0–12 小时数线（或分钟数线）：把滑块拖到钟面所示的值。"""
+    """钟面 + 0–12 小时数线：把滑块拖到钟面所示的整点。"""
     return _set_clock_on_timeline(els)
+
+
+@register("这是多少分钟", "how many minutes is", topic="算术")
+def solve_minute_on_timeline(els, h=None):
+    """钟面 + 0–60 分钟数线：把滑块拖到钟面所示的分钟。"""
+    return _set_clock_on_timeline(els, mode="minutes")
 
 
 @register("看看下图是多少小时", "看看下图是多少分钟", "多少小时，并填入", topic="算术")
@@ -545,6 +554,10 @@ def solve_hours_from_pic(els, h=None):
         print("  hours-from-pic: clocks", len(cl))
         return None
     cx, cy, hdeg, mdeg = cl[0]
+    if "分钟" in (h or ""):
+        mm = clock_to_minutes(hdeg, mdeg) % 60
+        print("  hours-from-pic: clock minute", mm, "(hour %.0f min %.0f)" % (hdeg, mdeg))
+        return _answers(els, str(mm))
     mins = hour_minutes(hdeg, mdeg)
     print("  hours-from-pic: clock", fmt_time(mins), "(hour %.0f min %.0f)" % (hdeg, mdeg))
     hh = mins // 60
