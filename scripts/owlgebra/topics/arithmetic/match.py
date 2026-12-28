@@ -45,6 +45,10 @@ def solve_match(els, h=None):
         m = re.match(r"^(\d+)\s*分钟$", t.strip())
         if m and int(m.group(1)) < 60:
             return ("t", int(m.group(1)))
+        # 分数小时：「4 分之 3 小时」= 3/4 小时 = 45 分钟
+        m = re.search(r"(\d+)\s*分之\s*(\d+)\s*小时", t)
+        if m:
+            return ("t", int(m.group(2)) * 60.0 / int(m.group(1)))
         return None
 
     used = set()
