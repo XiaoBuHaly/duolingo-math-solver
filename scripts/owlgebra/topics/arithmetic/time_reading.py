@@ -530,8 +530,8 @@ def _set_clock_on_timeline(els, mode="auto"):
         if ":" in t:
             hh, mm = t.split(":")
             vals.append(int(hh) % 12 * 60 + int(mm))
-        elif not has_colon and plain_max <= 12:
-            vals.append(int(t) * 60)       # 0..12 小时刻度
+        elif has_colon or plain_max <= 12:
+            vals.append(int(t) * 60)       # 和 '5:00' 同一行的 6,7,8… 也是小时刻度
         else:
             vals.append(int(t))            # 分钟刻度
     xs = [e["cx"] for e in labels]
