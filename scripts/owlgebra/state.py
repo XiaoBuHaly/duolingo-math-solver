@@ -1,12 +1,40 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """owlgebra.state — 状态机：one_step（答一题）/ drive_step（推进一步）/ drive / run。"""
+import base64
+import os
 import time
 
 from .base import *
 from .base import _sig, _recognizable
 from . import registry
 from duo import call, summary
+
+
+def dump_error(tag, els, src, extra=""):
+    """把一次失败（答错 / unknown）的现场存下来，方便事后 debug：
+    scripts/debug_errors/<时间>_<tag>/ 里放截图 jpg + 无障碍树 txt + info.txt；同目录 log.txt 追加一行。
+    """
+    try:
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "debug_errors")
+        os.makedirs(root, exist_ok=True)
+        ts = time.strftime("%m%d_%H%M%S")
+        d = os.path.join(root, "%s_%s" % (ts, tag))
+        os.makedirs(d, exist_ok=True)
+        shot = call("screenshot", {"scale": 1})
+        r = shot.get("result", {}) if isinstance(shot, dict) else {}
+        data = r.get("data") or r.get("image")
+        if data:
+            open(os.path.join(d, "screen.jpg"), "wb").write(base64.b64decode(data))
+        open(os.path.join(d, "tree.txt"), "w").write(src or "")
+        texts = [ev(e) for e in els if e["type"] == "StaticText" and ev(e)]
+        info = "tag=%s\nheading=%s\ntexts=%s\nextra=%s\n" % (tag, heading(els), " | ".join(texts[:30]), extra)
+        open(os.path.join(d, "info.txt"), "w").write(info)
+        with open(os.path.join(root, "log.txt"), "a") as f:
+            f.write("%s\t%s\t%s\t%s\n" % (ts, tag, heading(els), extra.replace("\n", " ")))
+        print("  [dump]", d)
+    except Exception as ex:
+        print("  [dump failed]", repr(ex))
 
 
 def one_step(els=None, src=None):
@@ -33,6 +61,7 @@ def one_step(els=None, src=None):
     if r is None:
         print("UNKNOWN QUESTION:")
         print(summary(src or ""))
+        dump_error("unknown", els, src)
         return "unknown"
     if r is False:
         return "failed"
@@ -44,10 +73,15 @@ def one_step(els=None, src=None):
         els3, src3 = read()
         cont3 = find_continue(els3)
         if cont3 is not None:
-            print("graded; tapping continue:", [ev(e) for e in els3 if e["type"] == "StaticText" and ev(e)][:6])
+            txts3 = [ev(e) for e in els3 if e["type"] == "StaticText" and ev(e)]
+            print("graded; tapping continue:", txts3[:6])
+            wrong = any(("不正确" in t) or ("你的答案" in t) or ("正确答案" in t) for t in txts3)
+            if wrong:
+                print("  !! wrong answer:", [t for t in txts3 if ("你的答案" in t or "正确答案" in t or "不正确" in t)][:3])
+                dump_error("wrong", els3, src3, " | ".join(txts3[:8]))
             tap(cont3["cx"], cont3["cy"])
             time.sleep(SETTLE_AFTER_CONTINUE)
-            return "graded"
+            return "wrong" if wrong else "graded"
         chk3 = find_check(els3)
         if chk3 is not None and _sig(els3, src3) != sig0:
             print("went straight to next question")
@@ -57,6 +91,7 @@ def one_step(els=None, src=None):
         time.sleep(0.05)
     print("poll after check timed out; screen:")
     print(summary(src3))
+    dump_error("timeout", els3, src3)
     return "unknown"
 
 def run(steps):

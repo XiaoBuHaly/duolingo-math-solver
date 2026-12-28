@@ -14,3 +14,4 @@ __pycache__/
 *.tmp
 runner.pid
 *.pid
+debug_errors/
