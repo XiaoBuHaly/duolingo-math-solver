@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """算术 · 三题连答 (solve_multi)。"""
 from ...base import *
+from ...base import _field_value_ok
 from ...helpers import *
 from ...registry import register
 

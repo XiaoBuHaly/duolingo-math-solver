@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """算术 · 填入对应的 N 的倍数 (solve_fillseq)。"""
 from ...base import *
+from ...base import _field_value_ok
 from ...helpers import *
 from ...registry import register
 

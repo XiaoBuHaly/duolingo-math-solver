@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """算术 · 在空格中输入正确答案（竖式） (solve_vertical)。"""
 from ...base import *
+from ...base import _field_value_ok
 from ...helpers import *
 
 

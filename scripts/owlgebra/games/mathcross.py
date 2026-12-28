@@ -90,7 +90,7 @@ def solve(runs, grid):
             key = tuple(int(x) for x in opens[0][1:-1].split(","))
             if key in assign:
                 continue
-            for cand in range(0, 100):
+            for cand in range(0, 1000):
                 s = pat.replace(opens[0], str(cand))
                 if "=" not in s:
                     continue
@@ -121,13 +121,38 @@ def fill(assign, grid, els):
     for k in sorted(assign):
         f = grid[k]
         tap(f["cx"], f["cy"])
-        if USE_TYPE and type_text(assign[k]) is not None:
-            continue
+        # 这题的「检查」不认 type 填出来的格子（会当没填），必须用屏幕键盘点：别用 type_text
         for ch in assign[k]:
             if ch not in km:
                 print("missing key", ch); return False
             tap(km[ch]["cx"], km[ch]["cy"])
     return True
+
+def play(els=None, verbose=True):
+    """解当前「数学填字」盘：解析 → 求解 → 逐格填入 → 点「检查」。
+
+    返回 True=已提交；None=认不出/没解出来；False=填不进去。
+    """
+    if els is None:
+        els, _ = read()
+    b = parse_board(els)
+    if not b:
+        return None
+    fields, grid = b
+    runs = find_runs(fields)
+    assign, unknown = solve(runs, grid)
+    missing = sorted(unknown - set(assign))
+    if verbose:
+        print("  mathcross: blanks", len(unknown), "solved", len(assign), "missing", missing)
+    if missing:
+        return None
+    if not fill(assign, grid, els):
+        return False
+    chk = [e for e in els if e["type"] == "Button" and ev(e) == "检查"]
+    if chk:
+        tap(chk[0]["cx"], chk[0]["cy"])
+        return True
+    return False
 
 if __name__ == "__main__":
     els, src = read()

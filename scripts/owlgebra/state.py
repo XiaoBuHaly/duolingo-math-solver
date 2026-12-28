@@ -4,6 +4,7 @@
 import time
 
 from .base import *
+from .base import _sig, _recognizable
 from . import registry
 from duo import call, summary
 
@@ -95,6 +96,11 @@ def drive_step():
         return one_step(els, src)
     if chk is not None and ev(chk) == "继续":
         tap(chk["cx"], chk["cy"]); time.sleep(SETTLE_AFTER_CONTINUE); return "continue(generic)"
+    # 数学填字（小游戏 / 路径上的「游戏：数学填字」节点）：没有 challenge_check_button，检查是左下角普通按钮
+    if chk is None and heading(els) == "在空格中输入正确答案":
+        from .games import mathcross
+        if mathcross.play(els):
+            return "mathcross"
     # lesson complete (claim xp)
     for e in els:
         if e["type"] == "Button" and ("领取经验" in ev(e) or e["id"] == "session_complete_continue"):
