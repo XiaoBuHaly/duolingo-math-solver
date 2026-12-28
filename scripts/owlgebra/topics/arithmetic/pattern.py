@@ -9,7 +9,7 @@ from ...registry import register
 @register("规律", "pattern", topic="算术")
 def solve_pattern(els, h=None):
     # grid tokens: y between 180 and 480 (above options)
-    grid = [e for e in els if e["type"] == "StaticText" and 170 < e["cy"] < 480 and ev(e)]
+    grid = [e for e in els if e["type"] == "StaticText" and 170 < e["cy"] < 540 and ev(e)]
     grid.sort(key=lambda e: (round(e["cy"] / 40), e["x"]))
     rows = []
     for e in grid:
@@ -21,6 +21,16 @@ def solve_pattern(els, h=None):
     print("  grid rows:", rowtxt)
     opts = parse_options(els)
     print("  options:", [t for _, t in opts])
+    # 钟面变体：选项是「图为一块钟表，时针指向 X，分针指向 Y」→ 走 clock 解析
+    if any("时针" in t for _, t in opts):
+        from .time_reading import solve_clock_pattern
+        pairs = []
+        for r in rows:
+            left = "".join(ev(x) for x in r if x["cx"] < 196)
+            right = "".join(ev(x) for x in r if x["cx"] >= 196)
+            pairs.append((left, right))
+        print("  clock pairs:", pairs)
+        return solve_clock_pattern(opts, pairs)
     # find which row has ?
     qrow = None
     for i, r in enumerate(rowtxt):
