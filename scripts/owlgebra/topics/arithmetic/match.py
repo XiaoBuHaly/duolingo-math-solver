@@ -26,16 +26,31 @@ def solve_match(els, h=None):
     ltxt = [btext(b) for b in lefts]
     rtxt = [btext(b) for b in rights]
     print("  lefts:", ltxt, "rights:", rtxt)
+    # 数值：算术表达式，或 钟面标签（「时针指向 X，分针指向 Y」）/ 时间文本（「H:MM」）
+    from .time_reading import parse_time_text, parse_clock_label
+
+    def numval(t):
+        v = expr_value(t)
+        if v is not None:
+            return v
+        v = parse_time_text(t)
+        if v is not None:
+            return ("t", v)
+        v = parse_clock_label(t)
+        if v is not None:
+            return ("t", v)
+        return None
+
     used = set()
     pairs = []
     for l, lt in zip(lefts, ltxt):
-        lv = expr_value(lt)
+        lv = numval(lt)
         if lv is None:
             continue
         for r, rt in zip(rights, rtxt):
             if id(r) in used:
                 continue
-            rv = expr_value(rt)
+            rv = numval(rt)
             if rv is not None and rv == lv:
                 pairs.append((l, r, lt, rt))
                 used.add(id(r))
