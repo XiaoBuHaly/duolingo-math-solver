@@ -383,7 +383,27 @@ def fmt_time(minutes):
 @register("选择匹配的选项", "select the matching", "choose the matching", topic="算术")
 def solve_clock_matching(els, h=None):
     opts = parse_options(els)
-    if not opts or not any(":" in t for _, t in opts):
+    if not opts:
+        return None
+    # 变体 B：上面是时间文字（9:15），选项是钟面（a11y: 「时针指向 X，分针指向 Y」）
+    if any("时针" in t for _, t in opts):
+        tgt = None
+        for e in els:
+            if e["type"] == "StaticText" and e["cy"] < 420:
+                v = parse_time_text(ev(e))
+                if v is not None:
+                    tgt = v
+        if tgt is None:
+            return None
+        print("  clock matching (text→clocks): target", fmt_time(tgt))
+        for b, t in opts:
+            v = parse_clock_label(t)
+            if v == tgt:
+                tap(b["cx"], b["cy"])
+                return True
+        print("  no clock option matches", fmt_time(tgt), [parse_clock_label(t) for _, t in opts])
+        return None
+    if not any(":" in t for _, t in opts):
         return None
     a = np.asarray(Image.open(_shot_clock()).convert("RGB")).astype(int)
     clocks = _clocks_from_comps(a, 150, 500)
