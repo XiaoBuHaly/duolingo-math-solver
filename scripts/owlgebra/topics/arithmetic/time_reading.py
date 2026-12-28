@@ -431,14 +431,18 @@ def _set_clock_on_timeline(els):
     labels.sort(key=lambda e: e["x"])
     if len(labels) < 2:
         return None
+    txts = [ev(e) for e in labels]
+    has_colon = any(":" in t for t in txts)
+    plain_max = max(int(t) for t in txts if ":" not in t) if any(":" not in t for t in txts) else 0
     vals = []
-    for e in labels:
-        t = ev(e)
+    for t in txts:
         if ":" in t:
             hh, mm = t.split(":")
+            vals.append(int(hh) % 12 * 60 + int(mm))
+        elif not has_colon and plain_max <= 12:
+            vals.append(int(t) * 60)       # 0..12 小时刻度
         else:
-            hh, mm = t, "0"
-        vals.append(int(hh) % 12 * 60 + int(mm))
+            vals.append(int(t))            # 分钟刻度
     xs = [e["cx"] for e in labels]
     a = np.asarray(Image.open(_shot_clock()).convert("RGB")).astype(int)
     clocks = _clocks_from_comps(a, 150, 520)
@@ -500,3 +504,9 @@ def solve_what_time(els, h=None):
                 print("  what-time: no key", ch); return False
             tap(k["cx"], k["cy"])
     return True
+
+
+@register("这是多少小时", "这是多少分钟", "how many hours is", "how many minutes is", topic="算术")
+def solve_hour_on_timeline(els, h=None):
+    """钟面 + 0–12 小时数线（或分钟数线）：把滑块拖到钟面所示的值。"""
+    return _set_clock_on_timeline(els)
