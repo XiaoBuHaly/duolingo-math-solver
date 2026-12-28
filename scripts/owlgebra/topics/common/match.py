@@ -27,7 +27,7 @@ def solve_match(els, h=None):
     rtxt = [btext(b) for b in rights]
     print("  lefts:", ltxt, "rights:", rtxt)
     # 数值：算术表达式，或 钟面标签（「时针指向 X，分针指向 Y」）/ 时间文本（「H:MM」）
-    from .time_reading import parse_time_text, parse_clock_label
+    from ..grade2.time.time_reading import parse_time_text, parse_clock_label
 
     def numval(t):
         v = expr_value(t)

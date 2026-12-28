@@ -44,10 +44,14 @@ scripts/
     helpers.py                   表达式 / 挖空 / 选项 解析工具
     registry.py                  @register 注册表 + solve_current 路由
     state.py                     状态机 one_step / drive_step / drive / run
-    topics/                      学习主题（一级）+ 题型（二级，一题型一文件）
-      arithmetic/                  算术第 1 级 / 第 2 级
-      geometry/                    几何（占位）
-      algebra/                     代数（占位）
+    topics/                      按「年级」视图：年级 → 单元 → 题型 文件（ASCII 目录名）
+      common/                      共用题型（跨年级/单元）：choice / input_answer / match / fillseq /
+                                   multi / selectall / numberline / pattern / equation / vertical
+      grade2/                      小学二年级（6 单元）
+        intro/ add_sub_intro/ multi_add_sub/ add_sub_500/   占位
+        time/                        认识时间 → time_reading.py（钟表题）
+        measurement/                 用直尺测量（占位）
+      grade3/ grade4/ grade5/ grade6/ grade7(初一)/   占位
     games/                       数学小游戏 —— 独立一栏，不属任何主题
       connect.py                 连线凑数大作战（模板匹配 + DFS + drag）
       mathcross.py               数学填字
@@ -77,7 +81,7 @@ python3 -m owlgebra.games.magiccube      # 魔术方块（解析→求解→拖�
 
 ## 加新题型
 
-在 `owlgebra/topics/<主题>/` 里新建一个文件（照抄现有文件的头），用 `@register(...)` 挂关键词：
+在 `owlgebra/topics/common/`（共用题型）或 `owlgebra/topics/grade<N>/<unit>/`（某单元专属，相对 import 多一个点）里新建文件（照抄现有文件的头），用 `@register(...)` 挂关键词：
 
 ```python
 from ...base import *
@@ -90,7 +94,7 @@ def solve_xxx(els, h=None):
     return True   # 已在屏幕上点完答案；认不出 → None；失败 → False
 ```
 
-然后在同目录 `__init__.py` 里按优先级位置 import 它。`python3 -m owlgebra types` 可查看注册表。
+然后在 `topics/__init__.py`（或该单元的 `__init__.py`）里按优先级位置 import 它。`python3 -m owlgebra types` 可查看注册表。
 
 ## 备注
 

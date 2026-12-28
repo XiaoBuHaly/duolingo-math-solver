@@ -10,10 +10,10 @@
 
 数学小游戏（独立一栏，不属任何学习主题）：owlgebra/games/（connect / mathcross / moneymaker / magiccube）
 
-新增题型：在 owlgebra/topics/<主题>/<题型>.py 里
+新增题型（按「年级」视图组织：topics/<grade>/<unit>/<题型>.py 或 topics/common/）：
     @register("标题关键词", "english keyword", topic="算术")
     def solve_xxx(els, h=None): ...   # 点完答案返回 True；认不出返回 None
-然后在 topics/__init__.py 里 import 该模块。
+然后在 topics/__init__.py（或该单元的 __init__.py）里 import 该模块。
 """
 from .base import *
 from .helpers import *

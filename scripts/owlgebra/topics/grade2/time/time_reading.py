@@ -3,8 +3,8 @@
 """算术 · 认识时间（钟表）。「认识时间」是年级视图里的单元，不是学习主题，handler 归在算术下。"""
 import re
 
-from ...base import *
-from ...helpers import *
+from ....base import *
+from ....helpers import *
 
 
 def parse_time_text(s):
@@ -77,7 +77,7 @@ import tempfile
 import numpy as np
 from PIL import Image
 
-from ...registry import register
+from ....registry import register
 
 _CN = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
        "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}

@@ -23,7 +23,7 @@ def solve_pattern(els, h=None):
     print("  options:", [t for _, t in opts])
     # 钟面变体：选项是「图为一块钟表，时针指向 X，分针指向 Y」→ 走 clock 解析
     if any("时针" in t for _, t in opts):
-        from .time_reading import solve_clock_pattern
+        from ..grade2.time.time_reading import solve_clock_pattern
         pairs = []
         for r in rows:
             left = "".join(ev(x) for x in r if x["cx"] < 196)

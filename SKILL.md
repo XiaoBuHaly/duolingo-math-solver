@@ -48,7 +48,7 @@ python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
 - **「年级」**：小学二年级 → 6 个单元：小学二年级入门 / 加减法入门 / 多个数的加减运算 / 500 以内的加减运算 / 认识时间 / 用直尺测量
   → 「认识时间」「用直尺测量」是**年级视图的单元**，不是学习主题
 - **数学小游戏**（底栏 `tab_mathPuzzles`）4 个：数学填字 / 连线凑数大作战 / 赚钱达人 / 魔术方块。独立 tab，也会当**路径节点**出现在单元里（例：500 以内的加减运算 里有「游戏：数学填字」）→ 不隶属任何主题
-- 代码映射：`owlgebra/topics/arithmetic/` ≙ 算术第 1 级 + 第 2 级（按题型共用）；`topics/geometry/`、`topics/algebra/` 占位；`owlgebra/games/` = 数学小游戏（独立一栏）
+- **代码按「年级」视图组织**（2026-12-29 改）：`topics/grade2/` = 小学二年级（6 单元：intro / add_sub_intro / multi_add_sub / add_sub_500 / time / measurement）；`topics/common/` = 跨年级共用题型（选择/输入/数线/规律/配对/多选/等式/竖式）；`topics/grade3…grade7` 占位；`owlgebra/games/` = 数学小游戏（独立一栏）。「学习主题」(算术第 1/2 级 / 几何 / 代数) 只是 App 的另一种切法，**不建目录**
 
 ## 核心循环（runner.py → owlgebra.drive_step → one_step）
 
@@ -69,7 +69,7 @@ python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
 `runner.py` 另外处理：超时异常（`TimeoutError/ConnectionError/subprocess.TimeoutExpired`）→ `recover()`：
 `config{stop_server:true}` → `apple-open ictrl://` → 轮询 `/schema` 200 → `launch_app`。
 
-## 题型 → handler（owlgebra/topics/arithmetic/<题型>.py；按 heading 关键词中英双语路由）
+## 题型 → handler（owlgebra/topics/common/<题型>.py + topics/grade2/time/time_reading.py；按 heading 关键词中英双语路由）
 
 | 标题（中文 / 英文） | 函数 | 要点 |
 |---|---|---|
@@ -189,21 +189,27 @@ duolingo-math-solver/
 │   │   ├── helpers.py           解析工具：expr_value / parse_expr / parse_expr_rows / blank_pattern / solve_blank / parse_options
 │   │   ├── registry.py          @register 注册表 + solve_current() 路由
 │   │   ├── state.py             状态机：one_step / drive_step / drive / run
-│   │   ├── topics/              ★ 学习主题（第一级 = 主题 → 第二级 = 题型，每题型一个文件）
-│   │   │   ├── arithmetic/        算术（「算术第 1 级 / 第 2 级」）
-│   │   │   │   ├── __init__.py        import 顺序 = 注册优先级
+│   │   ├── topics/              ★ 按「年级」视图：年级 → 单元 → 题型 文件（ASCII 目录名）
+│   │   │   ├── __init__.py          import 顺序 = 注册优先级：common 前3 → grade2 → 其余 common
+│   │   │   ├── common/              共用题型（跨年级/单元；原 topics/arithmetic 的通用部分）
 │   │   │   │   ├── input_answer.py    输入正确答案 + 数字键盘（solve_input_answer / solve_keypad）
 │   │   │   │   ├── choice.py          选择正确答案
-│   │   │   │   ├── match.py           选择配对
+│   │   │   │   ├── match.py           选择配对（数值 / 时长 / 分数小时 ↔ 钟面）
 │   │   │   │   ├── fillseq.py         填入对应的 N 的倍数
 │   │   │   │   ├── multi.py           三题连答
 │   │   │   │   ├── selectall.py       选择所有匹配的选项
 │   │   │   │   ├── numberline.py      在数线上标出答案 / 尽可能准确
-│   │   │   │   ├── pattern.py         按规律找答案
+│   │   │   │   ├── pattern.py         按规律找答案（含钟面选项）
 │   │   │   │   ├── equation.py        完成这个等式
 │   │   │   │   └── vertical.py        在空格中输入正确答案（竖式，被 input_answer import）
-│   │   │   ├── geometry/          几何（占位包）
-│   │   │   └── algebra/           代数（占位包）
+│   │   │   ├── grade2/              小学二年级（App「年级」视图的 6 个单元）
+│   │   │   │   ├── intro/             小学二年级入门（占位）
+│   │   │   │   ├── add_sub_intro/     加减法入门（占位）
+│   │   │   │   ├── multi_add_sub/     多个数的加减运算（占位）
+│   │   │   │   ├── add_sub_500/       500 以内的加减运算（占位）
+│   │   │   │   ├── time/              认识时间 → time_reading.py（钟表题）
+│   │   │   │   └── measurement/       用直尺测量（占位）
+│   │   │   └── grade3/ grade4/ grade5/ grade6/ grade7(初一)/   占位（__init__.py 只有 docstring）
 │   │   └── games/               ★ 数学小游戏（独立一栏：不属于任何学习主题，跨主题都会出现）
 │   │       ├── connect.py         连线凑数大作战（模板匹配 + DFS + drag + 黑名单）
 │   │       ├── mathcross.py       数学填字
@@ -218,14 +224,19 @@ duolingo-math-solver/
     └── MATH_GAMES_NOTES.md     数学小游戏玩法笔记
 ```
 
-## owlgebra 结构（加新题 / 加新主题）
+## owlgebra 结构（加新题 / 加新单元 / 加新年级）
 
-- 旧 `solver.py` 已改名拆成 `owlgebra/` 包：`from owlgebra import read, ev, tap, find_check, heading, drive_step, one_step, solve_current, register, types, USE_TYPE, type_text …`（旧 solver.py 里的名字都在 `__init__` 里导出）
-- 路由 = 注册表：`owlgebra/registry.py` 的 `@register(关键词…)` 按**定义顺序**做 heading 小写子串匹配（可传 lambda 做复合判断），先到先得
-- 层级：`topics/<学习主题>/<题型>.py`（两级）。`topics/arithmetic/` 是包，`__init__.py` 里 import 顺序 = 注册优先级；每个题型一个文件（~30–90 行），带 `from ...base import *` / `from ...helpers import *` / `from ...registry import register`
-- **学习主题**（App「学习主题」页，2026-12-28 核对）：算术第 1 级 / 算术第 2 级 → 合并为 `topics/arithmetic/`（handler 按题型、两级共用）；几何 → `topics/geometry/`（占位包）；代数 → `topics/algebra/`（占位包）；另有「每日巩固练习」（每日混合，无固定题型）。「认识时间」「用直尺测量」是「年级」视图里的单元，**不是**学习主题，不在 topics/ 里
-- **数学小游戏是独立一栏**：`owlgebra/games/{connect,mathcross,moneymaker,magiccube}.py`（+ `digits_tpl.py`），不属于任何主题，别放进 topics/
-- 加一个**算术新题型** → `topics/arithmetic/` 下新建 `xxx.py`（照抄现有文件的头 + `@register(..., topic="算术")`），再在 `arithmetic/__init__.py` 里按优先级位置 import
-- 加一个**新主题** → `topics/` 下新建 `xxx/` 包（`__init__.py` 里写 docstring，有题再照 arithmetic 那样按题型加文件），`@register(..., topic="…")`，再在 `topics/__init__.py` import
-- 若某主题要复用的公共零件不够用，放 `helpers.py`（纯解析）或 `base.py`（屏幕原语）
+- 旧 `solver.py` 已改名拆成 `owlgebra/` 包：`from owlgebra import read, ev, tap, find_check, heading, drive_step, one_step, solve_current, register, types, USE_TYPE, type_text …`
+- 路由 = 注册表：`owlgebra/registry.py` 的 `@register(关键词…)` 按**注册顺序**做 heading 小写子串匹配（可传 lambda），先到先得
+- **层级（按「年级」视图）**：`topics/<grade>/<unit>/<题型>.py` → `topics/grade2/time/time_reading.py` 这样 3 级
+  - 目录名用 ASCII：年级 `grade2..grade7`（grade7=初一），单元 `intro / add_sub_intro / multi_add_sub / add_sub_500 / time / measurement`
+  - `common/` = 跨年级/单元共用题型（旧 arithmetic 里的通用 handler）
+  - 注册顺序在 `topics/__init__.py` 里手动排：`common 的前三个 → grade2 → 其余 common`（**`grade2/time/time_reading.py` 必须排在 `fillseq` 前面**，否则「填入」会把钟表题抢走）
+  - 相对 import：`common/x.py` 用 3 个点（`from ...base import *`）；`grade2/time/x.py` 用 4 个点（`from ....base import *`）
+- 加一个**共用新题型** → `topics/common/` 新建 `xxx.py`（照抄现有文件的头），再在 `topics/__init__.py` 的 import 序列里按优先级插
+- 加一个**某单元专属题型** → `topics/grade2/<unit>/` 下新建 `xxx.py`（4 个点 import），该单元的 `__init__.py` 里 `from . import xxx`
+- 加一个**新单元** → `topics/grade2/` 下开新目录 + `__init__.py`（docstring + import），再在 `grade2/__init__.py` import（并注意它在 `topics/__init__.py` 里的位置要不要挪到 fillseq 前）
+- 加一个**新年级** → `topics/grade3/…` 已经有了（占位）；有题时往里放 `<unit>/<题型>.py`，并 import
+- 「学习主题」（算术第 1/2 级 / 几何 / 代数）是 App 的另一种切法，**不建目录**；「数学小游戏」是独立一栏 → `owlgebra/games/`
+- 公共零件不够用 → 放 `helpers.py`（纯解析）或 `base.py`（屏幕原语）
 - `python3 -m owlgebra types` 随时看注册表
