@@ -43,10 +43,17 @@ def parse_expr_rows(els):
     parts = []
     for r in rows:
         rs = "".join(ev(t) for t in sorted(r[1], key=lambda t: t["x"]))
-        if parts and rs and rs[0] not in "+-\u2212×÷=":
-            parts.append("+")
         parts.append(rs)
-    return "".join(parts)
+    # 竖式里运算符只标一次（某行行首的 − / +）→ 整列同号：
+    #   "66 / 20 / −0" → 66−20−0 ；"20 / 10 / +9" → 20+10+9
+    has_minus = any(p.startswith(("\u2212", "-")) for p in parts)
+    sep = "\u2212" if has_minus else "+"
+    out = []
+    for i2, rs in enumerate(parts):
+        if i2 > 0 and rs and rs[0] not in "+-\u2212\u00d7\u00f7=":
+            out.append(sep)
+        out.append(rs)
+    return "".join(out)
 
 def blank_pattern(els):
     toks = []
