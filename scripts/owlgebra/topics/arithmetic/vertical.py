@@ -40,19 +40,20 @@ def solve_vertical(els, h=None):
         return None
     addends, result = nrows[:-1], nrows[-1]
 
+    # 竖式里运算符只标一次（某行开头的 '−' 或 '+'），整列都按它算：
+    #   4□ + □0 + 11 = 71   或   4□ − □0 − 0 = 2
+    has_minus = any(rs.startswith(("\u2212", "-")) for rs in nrows[1:])
+    op = "sub" if has_minus else "add"
+
     def val(rs, digs):
-        sign = 1
         t = rs
-        if t[0] in "\u2212-":
-            sign = -1
-            t = t[1:]
-        elif t[0] == "+":
+        if t[0] in "\u2212-+":
             t = t[1:]
         for i, d in enumerate(digs):
             t = t.replace("{b%d}" % i, str(d))
         if not t.isdigit():
             return None
-        return sign * int(t)
+        return int(t)
 
     import itertools
     for digs in itertools.product(range(10), repeat=len(fields)):
@@ -60,7 +61,10 @@ def solve_vertical(els, h=None):
         vr = val(result, digs)
         if None in vs or vr is None:
             continue
-        if sum(vs) == vr:
+        acc = vs[0]
+        for v in vs[1:]:
+            acc = acc - v if op == "sub" else acc + v
+        if acc == vr:
             print("  vertical solution:", digs)
             keymap = {}
             for e in els:
