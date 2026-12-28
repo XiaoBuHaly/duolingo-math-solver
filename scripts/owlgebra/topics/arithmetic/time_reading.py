@@ -181,7 +181,7 @@ def _settle_hand(cx, cy, r, cur, tgt, tol=4, tries=4, shot=None):
     return cur
 
 
-def _hand_tip(shot_path, cx, cy, deg, tol=15):
+def _hand_tip(shot_path, cx, cy, deg, tol=8):
     """在钟面截图里找该角度（±tol°）方向上最远的蓝色像素 → (r, x, y) 或 None。用指尖抓更准。"""
     a = np.asarray(Image.open(shot_path).convert("RGB")).astype(int)
     m = (a[:, :, 2] > 150) & (a[:, :, 2] - a[:, :, 0] > 60)
@@ -203,10 +203,13 @@ def _hand_tip(shot_path, cx, cy, deg, tol=15):
 
 
 def _drag_hand_tip(cx, cy, tip, from_deg, to_deg, n=12, duration=0.9):
-    """从指尖点起手，沿弧线拖到 to_deg。"""
+    """从指尖起手（起点在指尖往内 15% 处，避免按在箭头边缘没反应），沿弧线拖到 to_deg。"""
     r = min(max(tip[0] - 4, 18), 75)
     d = (to_deg - from_deg + 180) % 360 - 180
-    pts = [{"x": tip[1], "y": tip[2]}]
+    # 起点：指尖方向、半径 0.85*tip_r
+    ang0 = math.degrees(math.atan2(tip[1] - cx, -(tip[2] - cy))) % 360
+    x0, y0 = _pt(cx, cy, max(tip[0] * 0.85, 18), ang0)
+    pts = [{"x": x0, "y": y0}]
     for i in range(1, n + 1):
         x, y = _pt(cx, cy, r, from_deg + d * i / n)
         pts.append({"x": x, "y": y})
@@ -240,36 +243,35 @@ def solve_set_clock(els, h=None):
         return None
     hh, mm = tgt
     print("  clock target:", texts[0], "->", hh, mm)
-    st = _clock_state(_shot_clock())
+    st = _clock_state_tips(_shot_clock())
     if not st:
         return None
-    cx, cy, hdeg, mdeg = st
+    cx, cy, hdeg, mdeg, htip, mtip = st
     print("  clock state: center %.0f,%.0f hour %.0f min %.0f" % (cx, cy, hdeg, mdeg))
     tgt_m = (mm * 6) % 360
     tgt_h = ((hh % 12) * 30 + mm * 0.5) % 360          # 时针含分钟偏移（3:29 → 104.5°）
+
     def _settle(which):
-        nonlocal cx, cy, hdeg, mdeg
+        nonlocal cx, cy, hdeg, mdeg, htip, mtip
         tgt = tgt_m if which == "m" else tgt_h
         cur = mdeg if which == "m" else hdeg
         for attempt in range(4):
             if _near(cur, tgt, tol=4):
                 break
-            shot = _shot_clock()
-            tip = _hand_tip(shot, cx, cy, cur)
+            tip = mtip if which == "m" else htip
             if tip is None:
-                print("  no tip found for", which, round(cur)); break
+                print("  no tip for", which); break
             if attempt >= 1 and abs((tgt - cur + 180) % 360 - 180) < 20:
                 # 小角度：从指尖甩过 30° 再回拨
                 _drag_hand_tip(cx, cy, tip, cur, tgt + 30)
-                st = _clock_state(_shot_clock())
-                if st:
-                    cx, cy, hdeg, mdeg = st
+                got = _clock_state_tips(_shot_clock())
+                if got:
+                    cx, cy, hdeg, mdeg, htip, mtip = got
                     cur = mdeg if which == "m" else hdeg
-                    tip = _hand_tip(_shot_clock(), cx, cy, cur) or tip
-            _drag_hand_tip(cx, cy, tip, cur, tgt)
-            st = _clock_state(_shot_clock())
-            if st:
-                cx, cy, hdeg, mdeg = st
+            _drag_hand_tip(cx, cy, (mtip if which == "m" else htip) or tip, cur, tgt)
+            got = _clock_state_tips(_shot_clock())
+            if got:
+                cx, cy, hdeg, mdeg, htip, mtip = got
                 cur = mdeg if which == "m" else hdeg
                 print("  after %s drag: hour %.0f min %.0f" % ("minute" if which == "m" else "hour", hdeg, mdeg))
     _settle("m")
@@ -446,6 +448,63 @@ def _hands_for_disk(comps, d):
         c = [cmean(g[0]), cmean(g[1])]
     hands = sorted((max(r_ for _, r_ in g[k]), cmean(g[k])) for k in (0, 1))
     return hands[0][1], hands[1][1]
+
+
+def _clock_state_tips(path):
+    """和 _clock_state 一样读钟，但同时给出两根指针的指尖像素。
+
+    返回 (cx, cy, hdeg, mdeg, htip, mtip)；tip = (x, y, r)。读不出返回 None。
+    指尖直接来自聚类（每个簇里 r 最大的那个像素），不靠「角度 ± 窗口」去找，避免抓到旁边那根针。
+    """
+    a = np.asarray(Image.open(path).convert("RGB")).astype(int)
+    comps = _blue_comps(a, 150, 700)
+    disks = _disks(comps)
+    if not disks:
+        return None
+    d = max(disks, key=lambda c: c["n"])
+    cx, cy = d["cx"], d["cy"]
+    cands = []
+    for c in comps:
+        if c is d or c["n"] < 60:
+            continue
+        near = min(math.hypot(p[0] - cx, p[1] - cy) for p in c["pts"])
+        if near <= 90:
+            cands.append((c["n"], c))
+    cands.sort(key=lambda t: -t[0])
+    pts = []
+    for _, c in cands[:2]:
+        for p in c["pts"]:
+            r = math.hypot(p[0] - cx, p[1] - cy)
+            if 12 <= r <= 100:
+                pts.append((p[0], p[1], r))
+    if len(pts) < 40:
+        return None
+    rmax = max(p[2] for p in pts)
+    near = [q for q in pts if q[2] >= 0.6 * rmax]
+    items = [(math.degrees(math.atan2(q[0] - cx, -(q[1] - cy))) % 360, q) for q in near]
+
+    def cmean(g):
+        sx = sum(math.sin(math.radians(t)) for t, _ in g)
+        sy = sum(math.cos(math.radians(t)) for t, _ in g)
+        return math.degrees(math.atan2(sx, sy)) % 360
+
+    c = [min(i[0] for i in items), max(i[0] for i in items)]
+    g = None
+    for _ in range(8):
+        g = [[], []]
+        for t, q in items:
+            k = 0 if abs((t - c[0] + 180) % 360 - 180) <= abs((t - c[1] + 180) % 360 - 180) else 1
+            g[k].append((t, q))
+        if not g[0] or not g[1]:
+            return None
+        c = [cmean(g[0]), cmean(g[1])]
+    res = []
+    for k in (0, 1):
+        tip = max(g[k], key=lambda tq: tq[1][2])[1]
+        res.append((tip[2], cmean(g[k]), (tip[0], tip[1], tip[2])))
+    res.sort(key=lambda t: t[0])    # 短=时针, 长=分针
+    hdeg, mdeg = res[0][1], res[1][1]
+    return cx, cy, hdeg, mdeg, res[0][2], res[1][2]
 
 
 def _clocks_from_comps(a, y0, y1):
