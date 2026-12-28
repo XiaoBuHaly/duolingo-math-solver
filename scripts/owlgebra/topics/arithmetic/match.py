@@ -42,6 +42,9 @@ def solve_match(els, h=None):
         m = re.match(r"^(\d+)\s*小时$", t.strip())
         if m:
             return ("t", (int(m.group(1)) % 12) * 60)
+        m = re.match(r"^(\d+)\s*分钟$", t.strip())
+        if m and int(m.group(1)) < 60:
+            return ("t", int(m.group(1)))
         return None
 
     used = set()
