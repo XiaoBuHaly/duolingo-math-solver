@@ -510,3 +510,22 @@ def solve_what_time(els, h=None):
 def solve_hour_on_timeline(els, h=None):
     """钟面 + 0–12 小时数线（或分钟数线）：把滑块拖到钟面所示的值。"""
     return _set_clock_on_timeline(els)
+
+
+@register("看看下图是多少小时", "看看下图是多少分钟", "多少小时，并填入", topic="算术")
+def solve_hours_from_pic(els, h=None):
+    """钟面图 + 输入框：「看看下图是多少小时」→ 读钟 → 填小时数（12 点填 12）。"""
+    a = np.asarray(Image.open(_shot_clock()).convert("RGB")).astype(int)
+    cl = _clocks_from_comps(a, 150, 470)
+    if len(cl) != 1:
+        print("  hours-from-pic: clocks", len(cl))
+        return None
+    cx, cy, hdeg, mdeg = cl[0]
+    mins = clock_to_minutes(hdeg, mdeg)
+    print("  hours-from-pic: clock", fmt_time(mins), "(hour %.0f min %.0f)" % (hdeg, mdeg))
+    hh = mins // 60
+    if mins % 60 != 0:
+        val = "%g" % round(mins / 60.0, 2)
+    else:
+        val = str(12 if hh == 0 else hh)
+    return _answers(els, val)
