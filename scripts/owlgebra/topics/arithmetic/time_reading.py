@@ -166,15 +166,19 @@ def _pt(cx, cy, r, deg):
     return int(round(cx + r * math.sin(t))), int(round(cy - r * math.cos(t)))
 
 
-def _drag_hand(cx, cy, r, from_deg, to_deg):
+def _drag_hand(cx, cy, r, from_deg, to_deg, n=10, duration=0.9):
     d = (to_deg - from_deg + 180) % 360 - 180
-    n = 6
     pts = []
     for i in range(n + 1):
         x, y = _pt(cx, cy, r, from_deg + d * i / n)
         pts.append({"x": x, "y": y})
-    call("drag", {"points": pts, "duration": 0.8, "settle": False})
-    time.sleep(0.3)
+    call("drag", {"points": pts, "duration": duration, "settle": False})
+    time.sleep(0.35)
+
+
+def _settle_hand(cx, cy, r, cur, tgt, tol=4, tries=4, shot=None):
+    """把指针拖到目标角度：读不准/拖不动时，用「先甩过再回拨」处理小角度。返回 (cur, hdeg, mdeg)。"""
+    return cur
 
 
 def _near(a, b, tol=8):
@@ -209,23 +213,30 @@ def solve_set_clock(els, h=None):
     cx, cy, hdeg, mdeg = st
     print("  clock state: center %.0f,%.0f hour %.0f min %.0f" % (cx, cy, hdeg, mdeg))
     tgt_m = (mm * 6) % 360
-    tgt_h = ((hh % 12) * 30) % 360
-    for attempt in range(3):
-        if _near(mdeg, tgt_m, tol=5):
-            break
-        _drag_hand(cx, cy, 60, mdeg, tgt_m)
-        st = _clock_state(_shot_clock())
-        if st:
-            cx, cy, hdeg, mdeg = st
-            print("  after minute drag: hour %.0f min %.0f" % (hdeg, mdeg))
-    for attempt in range(3):
-        if _near(hdeg, tgt_h, tol=5):
-            break
-        _drag_hand(cx, cy, 30, hdeg, tgt_h)
-        st = _clock_state(_shot_clock())
-        if st:
-            cx, cy, hdeg, mdeg = st
-            print("  after hour drag: hour %.0f min %.0f" % (hdeg, mdeg))
+    tgt_h = ((hh % 12) * 30 + mm * 0.5) % 360          # 时针含分钟偏移（3:29 → 104.5°）
+    def _settle(which):
+        nonlocal cx, cy, hdeg, mdeg
+        r = 60 if which == "m" else 30
+        tgt = tgt_m if which == "m" else tgt_h
+        cur = mdeg if which == "m" else hdeg
+        for attempt in range(4):
+            if _near(cur, tgt, tol=4):
+                break
+            if attempt >= 1 and abs((tgt - cur + 180) % 360 - 180) < 20:
+                # 小角度：先甩过 30° 再回拨
+                _drag_hand(cx, cy, r, cur, tgt + 30)
+                st = _clock_state(_shot_clock())
+                if st:
+                    cx, cy, hdeg, mdeg = st
+                    cur = mdeg if which == "m" else hdeg
+            _drag_hand(cx, cy, r, cur, tgt)
+            st = _clock_state(_shot_clock())
+            if st:
+                cx, cy, hdeg, mdeg = st
+                cur = mdeg if which == "m" else hdeg
+                print("  after %s drag: hour %.0f min %.0f" % ("minute" if which == "m" else "hour", hdeg, mdeg))
+    _settle("m")
+    _settle("h")
     return True
 
 
@@ -363,7 +374,10 @@ def _hands_for_disk(comps, d):
     for c in comps:
         if c is d:
             continue
-        if math.hypot(c["cx"] - cx, c["cy"] - cy) < 60 and c["n"] >= 60:
+        if c["n"] < 60:
+            continue
+        near = min(math.hypot(p[0] - cx, p[1] - cy) for p in c["pts"])
+        if near <= 90:
             cands.append((c["n"], c))
     cands.sort(key=lambda t: -t[0])
     pts = []
