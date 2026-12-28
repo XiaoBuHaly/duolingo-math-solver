@@ -140,63 +140,54 @@ def _shot_clock():
 
 
 def _clock_state(path):
-    """从截图找钟心 + 时针/分针角度（0..360 从 12 点顺时针）。
+    """读钟面（交互钟，指针可能粘连）：→ (cx, cy, hour_deg, minute_deg)，0..360 从 12 点顺时针。
 
-    蓝像素连通块：最"方"（填充率高）的大块 = 中心圆盘；离中心远的大块 = 指针（长的=分针）。
-    → (cx, cy, hour_deg, minute_deg)
+    做法：中心圆盘 = 填充率高、近方形的大连通块；其它蓝像素在半径 15..100 内按角度
+    做 2-means 聚成两簇 = 两根指针；短的是时针、长的是分针。取簇内角度均值（比尖端更准）。
     """
     a = np.asarray(Image.open(path).convert("RGB")).astype(int)
-    m = (a[:, :, 2] > 150) & (a[:, :, 2] - a[:, :, 0] > 60)
-    m = m[300:700, 20:380]
-    H, W = m.shape
-    vis = np.zeros((H, W), bool)
-    comps = []
-    for yy in range(H):
-        for xx in range(W):
-            if m[yy, xx] and not vis[yy, xx]:
-                stack = [(yy, xx)]
-                vis[yy, xx] = True
-                pts = []
-                while stack:
-                    py, px = stack.pop()
-                    pts.append((py, px))
-                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                        ny, nx = py + dy, px + dx
-                        if 0 <= ny < H and 0 <= nx < W and m[ny, nx] and not vis[ny, nx]:
-                            vis[ny, nx] = True
-                            stack.append((ny, nx))
-                if len(pts) < 300:
-                    continue
-                ys = [p[0] for p in pts]
-                xs = [p[1] for p in pts]
-                comps.append({
-                    "n": len(pts),
-                    "cx": sum(xs) / len(xs) + 20,
-                    "cy": sum(ys) / len(ys) + 300,
-                    "fill": len(pts) / ((max(xs) - min(xs) + 1) * (max(ys) - min(ys) + 1)),
-                    "pts": [(x + 20, y + 300) for y, x in pts],
-                })
-    if not comps:
-        return None
-    disk = max(comps, key=lambda c: c["fill"])
-    cx, cy = disk["cx"], disk["cy"]
-    hands = []
+    comps = _blue_comps(a, 150, 700)
+    disks = []
     for c in comps:
-        if c is disk:
-            continue
-        # 离中心的最远点 → 指针方向
-        far = max(c["pts"], key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
-        dist = math.hypot(far[0] - cx, far[1] - cy)
-        if dist < 25:
-            continue
-        deg = math.degrees(math.atan2(far[0] - cx, -(far[1] - cy))) % 360
-        hands.append((dist, deg))
-    if len(hands) < 2:
+        xs = [p[0] for p in c["pts"]]; ys = [p[1] for p in c["pts"]]
+        w = max(xs) - min(xs) + 1; h = max(ys) - min(ys) + 1
+        if c["n"] >= 200 and c["fill"] >= 0.62 and 0.75 <= w / h <= 1.33:
+            disks.append(c)
+    if not disks:
         return None
-    hands.sort()
-    hour_deg = hands[-2][1] if False else min(hands, key=lambda t: t[0])[1]
-    minute_deg = max(hands, key=lambda t: t[0])[1]
-    return cx, cy, hour_deg, minute_deg
+    d = max(disks, key=lambda c: c["n"])
+    cx, cy = d["cx"], d["cy"]
+    pts = []
+    for c in comps:
+        if c is d:
+            continue
+        for p in c["pts"]:
+            r = math.hypot(p[0] - cx, p[1] - cy)
+            if 15 <= r <= 100:
+                pts.append((p[0], p[1], r))
+    if len(pts) < 50:
+        return None
+    rmax = max(p[2] for p in pts)
+    near = [p for p in pts if p[2] >= 0.6 * rmax]
+    angs = [(math.degrees(math.atan2(p[0] - cx, -(p[1] - cy))) % 360, p[2]) for p in near]
+
+    def cmean(grp):
+        sx = sum(math.sin(math.radians(t)) for t, _ in grp)
+        sy = sum(math.cos(math.radians(t)) for t, _ in grp)
+        return math.degrees(math.atan2(sx, sy)) % 360
+
+    c = [min(angs, key=lambda t: t[0])[0], max(angs, key=lambda t: t[0])[0]]
+    g = [[], []]
+    for _ in range(8):
+        g = [[], []]
+        for t, r_ in angs:
+            k = 0 if abs((t - c[0] + 180) % 360 - 180) <= abs((t - c[1] + 180) % 360 - 180) else 1
+            g[k].append((t, r_))
+        if not g[0] or not g[1]:
+            return None
+        c = [cmean(g[0]), cmean(g[1])]
+    hands = sorted((max(r_ for _, r_ in g[k]), cmean(g[k])) for k in (0, 1))
+    return cx, cy, hands[0][1], hands[1][1]
 
 
 def _pt(cx, cy, r, deg):
@@ -226,7 +217,16 @@ def solve_set_clock(els, h=None):
     if not texts:
         # 变体：钟面 + 下方「时间数线」(6:00 7 8 9 10 11) → 把滑块拖到钟面所示时间
         return _set_clock_on_timeline(els)
-    tgt = parse_cn_time(texts[0])
+    joined = "".join(texts).replace("＋", "+").replace("－", "-")
+    m = re.search(r"(\d{1,2}):(\d{2})\s*([+\-])\s*(\d+)\s*(分|小时)", joined)
+    if m:
+        base = int(m.group(1)) * 60 + int(m.group(2))
+        amt = int(m.group(4)) * (60 if m.group(5) == "小时" else 1)
+        total = (base + amt) % 720 if m.group(3) == "+" else (base - amt) % 720
+        tgt = (total // 60, total % 60)
+        print("  clock expression:", joined, "->", "%d:%02d" % tgt)
+    else:
+        tgt = parse_cn_time(texts[0])
     if not tgt:
         print("  clock: cannot parse time", texts)
         return None
