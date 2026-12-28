@@ -210,13 +210,17 @@ def solve_set_clock(els, h=None):
     print("  clock state: center %.0f,%.0f hour %.0f min %.0f" % (cx, cy, hdeg, mdeg))
     tgt_m = (mm * 6) % 360
     tgt_h = ((hh % 12) * 30) % 360
-    if not _near(mdeg, tgt_m):
+    for attempt in range(3):
+        if _near(mdeg, tgt_m, tol=5):
+            break
         _drag_hand(cx, cy, 60, mdeg, tgt_m)
         st = _clock_state(_shot_clock())
         if st:
             cx, cy, hdeg, mdeg = st
             print("  after minute drag: hour %.0f min %.0f" % (hdeg, mdeg))
-    if not _near(hdeg, tgt_h):
+    for attempt in range(3):
+        if _near(hdeg, tgt_h, tol=5):
+            break
         _drag_hand(cx, cy, 30, hdeg, tgt_h)
         st = _clock_state(_shot_clock())
         if st:
