@@ -224,7 +224,8 @@ def solve_set_clock(els, h=None):
     """读「十点一刻」→ 把钟面上的分针/时针拖到对应角度 → 返回 True（one_step 会点检查）。"""
     texts = [ev(e) for e in els if e["type"] == "StaticText" and 190 < e["cy"] < 300 and ev(e)]
     if not texts:
-        return None
+        # 变体：钟面 + 下方「时间数线」(6:00 7 8 9 10 11) → 把滑块拖到钟面所示时间
+        return _set_clock_on_timeline(els)
     tgt = parse_cn_time(texts[0])
     if not tgt:
         print("  clock: cannot parse time", texts)
@@ -400,3 +401,51 @@ def solve_clock_matching(els, h=None):
             return True
     print("  no option matches", want, [t for _, t in opts])
     return None
+
+
+def _set_clock_on_timeline(els):
+    """钟面 + 时间数线变体：读钟面时间 → 在数线上把滑块拖到该时间。"""
+    labels = [e for e in els if e["type"] == "StaticText" and 500 < e["cy"] < 620 and re.fullmatch(r"\d{1,2}(:\d{2})?", ev(e))]
+    labels.sort(key=lambda e: e["x"])
+    if len(labels) < 2:
+        return None
+    vals = []
+    for e in labels:
+        t = ev(e)
+        if ":" in t:
+            hh, mm = t.split(":")
+        else:
+            hh, mm = t, "0"
+        vals.append(int(hh) % 12 * 60 + int(mm))
+    xs = [e["cx"] for e in labels]
+    a = np.asarray(Image.open(_shot_clock()).convert("RGB")).astype(int)
+    clocks = _clocks_from_comps(a, 150, 520)
+    if len(clocks) != 1:
+        print("  timeline: clocks found", len(clocks))
+        return None
+    cx, cy, hdeg, mdeg = clocks[0]
+    tgt = clock_to_minutes(hdeg, mdeg)
+    print("  timeline: clock %s; ticks %s" % (fmt_time(tgt), list(zip([fmt_time(v) for v in vals], xs))))
+    # 找滑块：下部最大的蓝色块
+    comps = _blue_comps(a, 600, 760)
+    if not comps:
+        return None
+    handle = max(comps, key=lambda c: c["n"])
+    hx, hy = handle["cx"], handle["cy"]
+    # 目标 x：刻度线性插值
+    tx = None
+    for i in range(len(vals) - 1):
+        if vals[i] <= tgt <= vals[i + 1]:
+            f = (tgt - vals[i]) / (vals[i + 1] - vals[i])
+            tx = xs[i] + (xs[i + 1] - xs[i]) * f
+            break
+    if tx is None:
+        print("  timeline: target out of range")
+        return None
+    pts = []
+    for i in range(6):
+        pts.append({"x": int(round(hx + (tx - hx) * i / 5)), "y": int(hy)})
+    print("  timeline: drag handle %.0f -> %.0f (y %.0f)" % (hx, tx, hy))
+    call("drag", {"points": pts, "duration": 0.8, "settle": False})
+    time.sleep(0.3)
+    return True
