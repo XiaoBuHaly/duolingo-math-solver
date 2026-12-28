@@ -140,54 +140,17 @@ def _shot_clock():
 
 
 def _clock_state(path):
-    """读钟面（交互钟，指针可能粘连）：→ (cx, cy, hour_deg, minute_deg)，0..360 从 12 点顺时针。
-
-    做法：中心圆盘 = 填充率高、近方形的大连通块；其它蓝像素在半径 15..100 内按角度
-    做 2-means 聚成两簇 = 两根指针；短的是时针、长的是分针。取簇内角度均值（比尖端更准）。
-    """
+    """读钟面 → (cx, cy, hour_deg, minute_deg)；读不出 None。"""
     a = np.asarray(Image.open(path).convert("RGB")).astype(int)
     comps = _blue_comps(a, 150, 700)
-    disks = []
-    for c in comps:
-        xs = [p[0] for p in c["pts"]]; ys = [p[1] for p in c["pts"]]
-        w = max(xs) - min(xs) + 1; h = max(ys) - min(ys) + 1
-        if c["n"] >= 200 and c["fill"] >= 0.62 and 0.75 <= w / h <= 1.33:
-            disks.append(c)
+    disks = _disks(comps)
     if not disks:
         return None
     d = max(disks, key=lambda c: c["n"])
-    cx, cy = d["cx"], d["cy"]
-    pts = []
-    for c in comps:
-        if c is d:
-            continue
-        for p in c["pts"]:
-            r = math.hypot(p[0] - cx, p[1] - cy)
-            if 15 <= r <= 100:
-                pts.append((p[0], p[1], r))
-    if len(pts) < 50:
+    hm = _hands_for_disk(comps, d)
+    if hm is None:
         return None
-    rmax = max(p[2] for p in pts)
-    near = [p for p in pts if p[2] >= 0.6 * rmax]
-    angs = [(math.degrees(math.atan2(p[0] - cx, -(p[1] - cy))) % 360, p[2]) for p in near]
-
-    def cmean(grp):
-        sx = sum(math.sin(math.radians(t)) for t, _ in grp)
-        sy = sum(math.cos(math.radians(t)) for t, _ in grp)
-        return math.degrees(math.atan2(sx, sy)) % 360
-
-    c = [min(angs, key=lambda t: t[0])[0], max(angs, key=lambda t: t[0])[0]]
-    g = [[], []]
-    for _ in range(8):
-        g = [[], []]
-        for t, r_ in angs:
-            k = 0 if abs((t - c[0] + 180) % 360 - 180) <= abs((t - c[1] + 180) % 360 - 180) else 1
-            g[k].append((t, r_))
-        if not g[0] or not g[1]:
-            return None
-        c = [cmean(g[0]), cmean(g[1])]
-    hands = sorted((max(r_ for _, r_ in g[k]), cmean(g[k])) for k in (0, 1))
-    return cx, cy, hands[0][1], hands[1][1]
+    return d["cx"], d["cy"], hm[0], hm[1]
 
 
 def _pt(cx, cy, r, deg):
@@ -347,6 +310,46 @@ def _disks(comps):
     return out
 
 
+def _hands_for_disk(comps, d):
+    """一个钟盘的两根指针角度 → (hour_deg, minute_deg)；读不出返回 None。
+
+    取半径 12..100 的大块（n≥150，小数字块不算）蓝像素，按角度 2-means 聚成两簇；
+    短的是时针、长的是分针；角度取簇内圆形均值。
+    """
+    cx, cy = d["cx"], d["cy"]
+    pts = []
+    for c in comps:
+        if c is d or c["n"] < 150:
+            continue
+        for p in c["pts"]:
+            r = math.hypot(p[0] - cx, p[1] - cy)
+            if 12 <= r <= 100:
+                pts.append((p[0], p[1], r))
+    if len(pts) < 40:
+        return None
+    rmax = max(p[2] for p in pts)
+    near = [p for p in pts if p[2] >= 0.6 * rmax]
+    angs = [(math.degrees(math.atan2(p[0] - cx, -(p[1] - cy))) % 360, p[2]) for p in near]
+
+    def cmean(grp):
+        sx = sum(math.sin(math.radians(t)) for t, _ in grp)
+        sy = sum(math.cos(math.radians(t)) for t, _ in grp)
+        return math.degrees(math.atan2(sx, sy)) % 360
+
+    c = [min(angs, key=lambda t: t[0])[0], max(angs, key=lambda t: t[0])[0]]
+    g = None
+    for _ in range(8):
+        g = [[], []]
+        for t, r_ in angs:
+            k = 0 if abs((t - c[0] + 180) % 360 - 180) <= abs((t - c[1] + 180) % 360 - 180) else 1
+            g[k].append((t, r_))
+        if not g[0] or not g[1]:
+            return None
+        c = [cmean(g[0]), cmean(g[1])]
+    hands = sorted((max(r_ for _, r_ in g[k]), cmean(g[k])) for k in (0, 1))
+    return hands[0][1], hands[1][1]
+
+
 def _clocks_from_comps(a, y0, y1):
     comps = _blue_comps(a, y0, y1)
     disks = _disks(comps)
@@ -355,21 +358,10 @@ def _clocks_from_comps(a, y0, y1):
     disks.sort(key=lambda c: c["cx"])
     out = []
     for d in disks:
-        cx, cy = d["cx"], d["cy"]
-        hands = []
-        for c in comps:
-            if c is d:
-                continue
-            dist = math.hypot(c["cx"] - cx, c["cy"] - cy)
-            if not (12 < dist < 90):
-                continue
-            far = max(c["pts"], key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
-            ang = math.degrees(math.atan2(far[0] - cx, -(far[1] - cy))) % 360
-            hands.append((math.hypot(far[0] - cx, far[1] - cy), ang))
-        if len(hands) < 2:
+        hm = _hands_for_disk(comps, d)
+        if hm is None:
             continue
-        hands.sort()
-        out.append((cx, cy, hands[0][1], hands[-1][1]))
+        out.append((d["cx"], d["cy"], hm[0], hm[1]))
     return out
 
 
