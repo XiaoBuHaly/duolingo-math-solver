@@ -16,7 +16,7 @@ _WRONG_CN = ("不正确", "你的答案", "正确答案")
 _WRONG_EN = ("incorrect", "correct answer:", "your answer", "not quite", "that's not right")
 
 # 通用弹窗按钮规则绝不自动点的词（消费/付费/跳级等不可逆或高代价操作）
-POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花费", "能量", "升级", "立即购买", "免费试用", "订购", "SUPER")
+POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花费", "能量", "升级", "立即购买", "免费试用")
 
 
 def _looks_wrong(t):

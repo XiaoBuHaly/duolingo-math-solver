@@ -8,10 +8,6 @@ from ...registry import register
 
 @register("规律", "pattern", topic="算术")
 def solve_pattern(els, h=None):
-    # 尺子图变体（用直尺测量单元）：左列是「长为 X 厘米的尺子」→ 用 a11y 的尺子长度直接解
-    from ..grade2.measurement import ruler as _ruler
-    if _ruler.looks_like(els):
-        return _ruler.solve_pattern_ruler(els, h)
     # grid tokens: y between 180 and 480 (above options)
     grid = [e for e in els if e["type"] == "StaticText" and 170 < e["cy"] < 540 and ev(e)]
     grid.sort(key=lambda e: (round(e["cy"] / 40), e["x"]))

@@ -4,5 +4,4 @@
 
 目前只有「认识时间」有专属 handler（钟表题）；其余单元的题走 ../common/ 里的通用题型。
 """
-from . import time
-from . import measurement  # noqa: F401  (认识时间：钟表题 —— 要排在上层 common 的 fillseq 之前)
+from . import time  # noqa: F401  (认识时间：钟表题 —— 要排在上层 common 的 fillseq 之前)
