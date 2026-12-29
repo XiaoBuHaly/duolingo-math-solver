@@ -2,7 +2,11 @@
 """Helper for iCTRL calls via the ictrl CLI."""
 import os, json, subprocess, sys, re
 
-ICTRL = "sh /root/.ictrl/bin/ictrl.sh"
+ICTRL_SH = os.environ.get("ICTRL_SH", "/root/.ictrl/bin/ictrl.sh")
+ICTRL = "sh " + ICTRL_SH
+
+# 只有读类方法可以在 RPC 失败后回退 CLI 重试（非幂等操作可能已在服务端执行）
+_READ_ONLY = {"page_source", "screenshot", "logs", "device_info"}
 
 _RPC = [None]
 
@@ -12,8 +16,9 @@ def _get_rpc():
             import fastrpc
             _RPC[0] = fastrpc.FastRPC()
         except Exception:
-            _RPC[0] = False
-    return _RPC[0] or None
+            _RPC[0] = None
+            return None
+    return _RPC[0]
 
 def call(method, params=None, timeout=60):
     # fast path: in-process persistent client (~0.2s/page_source vs ~0.75s CLI)
@@ -22,13 +27,16 @@ def call(method, params=None, timeout=60):
         try:
             return rpc.call(method, params or {}, timeout=timeout)
         except Exception:
-            _RPC[0] = None
             try:
                 if rpc.conn: rpc.conn.close()
             except Exception:
                 pass
+            _RPC[0] = None
+            # 请求可能已到达服务端并执行；非只读操作不要再经 CLI 执行一遍
+            if method not in _READ_ONLY:
+                raise
     # fallback: CLI
-    cmd = ["sh", "/root/.ictrl/bin/ictrl.sh", "call", method]
+    cmd = ["sh", ICTRL_SH, "call", method]
     if params is not None:
         cmd.append(json.dumps(params, ensure_ascii=False))
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

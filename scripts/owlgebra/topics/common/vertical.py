@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """算术 · 在空格中输入正确答案（竖式） (solve_vertical)。"""
+import re
+
 from ...base import *
-from ...base import _field_value_ok
 from ...helpers import *
 
 
@@ -66,25 +67,7 @@ def solve_vertical(els, h=None):
             acc = acc - v if op == "sub" else acc + v
         if acc == vr:
             print("  vertical solution:", digs)
-            keymap = {}
-            for e in els:
-                if e["type"] == "Button" and re.fullmatch(r"[0-9]", ev(e)) and e["cy"] > 500:
-                    keymap[ev(e)] = e
-            for i, (f, d) in enumerate(zip(fields, digs)):
-                if not (AUTO_FOCUS_FIRST and i == 0):
-                    tap(f["cx"], f["cy"])
-                if not (USE_TYPE and type_text(d) is not None):
-                    k = keymap.get(str(d))
-                    if k is None:
-                        print("  missing digit", d); return False
-                    tap(k["cx"], k["cy"])
-            if AUTO_FOCUS_FIRST and AUTO_FOCUS_VERIFY:
-                els2, _ = read()
-                if _field_value_ok(els2, fields[0], digs[0]) is False:
-                    print("  first field did not auto-focus → tap & retype")
-                    tap(fields[0]["cx"], fields[0]["cy"])
-                    if not (USE_TYPE and type_text(digs[0]) is not None):
-                        k = keymap.get(str(digs[0]))
-                        if k: tap(k["cx"], k["cy"])
+            if not fill_fields(els, fields, list(digs)):
+                return False
             return True
     return None

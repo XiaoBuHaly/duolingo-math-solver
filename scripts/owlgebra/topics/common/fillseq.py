@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """算术 · 填入对应的 N 的倍数 (solve_fillseq)。"""
+import re
+
 from ...base import *
-from ...base import _field_value_ok
 from ...helpers import *
 from ...registry import register
 
@@ -33,24 +34,6 @@ def solve_fillseq(els, h=None):
         # maybe the sequence wraps? clamp attempt: skip
         pass
     print("  fill values:", vals)
-    keymap = {}
-    for e in els:
-        if e["type"] == "Button" and re.fullmatch(r"[0-9]", ev(e)) and e["cy"] > 500:
-            keymap[ev(e)] = e
-    for i, (f, v) in enumerate(zip(fields, vals)):
-        if not (AUTO_FOCUS_FIRST and i == 0):
-            tap(f["cx"], f["cy"])
-        if not (USE_TYPE and type_text(v) is not None):
-            for ch in str(v):
-                if ch not in keymap:
-                    print("  missing digit", ch); return False
-                tap(keymap[ch]["cx"], keymap[ch]["cy"])
-    if AUTO_FOCUS_FIRST and AUTO_FOCUS_VERIFY:
-        els2, _ = read()
-        if _field_value_ok(els2, fields[0], vals[0]) is False:
-            print("  first field did not auto-focus → tap & retype")
-            tap(fields[0]["cx"], fields[0]["cy"])
-            if not (USE_TYPE and type_text(vals[0]) is not None):
-                for ch in str(vals[0]):
-                    tap(keymap[ch]["cx"], keymap[ch]["cy"])
+    if not fill_fields(els, fields, vals):
+        return False
     return True

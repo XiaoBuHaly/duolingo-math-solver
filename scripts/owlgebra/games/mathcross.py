@@ -9,22 +9,17 @@
 用法：python3 -m owlgebra.games.mathcross   （只解析 + 求解并打印）
 """
 import os, sys, time, re
-from fractions import Fraction
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # → scripts/ (duo.py)
 from owlgebra import read, ev, tap, type_text, USE_TYPE
+from owlgebra.helpers import frac_value
 
 def norm(s):
     return s.replace("\u2212", "-").replace("\u2013", "-")
 
 def calc(expr):
-    """Evaluate a simple arithmetic string (with × ÷ −)."""
-    s = norm(expr).replace("×", "*").replace("÷", "/")
-    s2 = re.sub(r"\d+", lambda m: "Fraction(%s)" % m.group(0), s)
-    try:
-        return eval(s2, {"Fraction": Fraction})
-    except Exception:
-        return None
+    """Evaluate a simple arithmetic string (with × ÷ −) via the safe AST evaluator."""
+    return frac_value(norm(expr))
 
 def parse_board(els):
     fields = [e for e in els if e["type"] == "TextField"]

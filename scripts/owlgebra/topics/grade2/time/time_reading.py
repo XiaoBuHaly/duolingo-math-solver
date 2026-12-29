@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """算术 · 认识时间（钟表）。「认识时间」是年级视图里的单元，不是学习主题，handler 归在算术下。"""
 import re
+import time
 
 from ....base import *
 from ....helpers import *
@@ -155,7 +156,7 @@ def _shot_clock():
     d = call("screenshot", {"scale": 1})
     r = d.get("result", {})
     data = r.get("data") or r.get("image")
-    p = os.path.join(tempfile.gettempdir(), "owlgebra_clock.jpg")
+    p = os.path.join(tempfile.gettempdir(), "owlgebra_clock_%d.jpg" % os.getpid())
     open(p, "wb").write(base64.b64decode(data))
     return p
 
@@ -187,11 +188,6 @@ def _drag_hand(cx, cy, r, from_deg, to_deg, n=10, duration=0.9):
         pts.append({"x": x, "y": y})
     call("drag", {"points": pts, "duration": duration, "settle": False})
     time.sleep(0.35)
-
-
-def _settle_hand(cx, cy, r, cur, tgt, tol=4, tries=4, shot=None):
-    """把指针拖到目标角度：读不准/拖不动时，用「先甩过再回拨」处理小角度。返回 (cur, hdeg, mdeg)。"""
-    return cur
 
 
 def _hand_tip(shot_path, cx, cy, deg, tol=8):
@@ -236,7 +232,7 @@ def _near(a, b, tol=8):
     return abs((a - b + 180) % 360 - 180) <= tol
 
 
-@register("标出以下时间", "set the time", topic="算术")
+@register("标出以下时间", "set the time", topic="算术", priority=10)
 def solve_set_clock(els, h=None):
     """读「十点一刻」→ 把钟面上的分针/时针拖到对应角度 → 返回 True（one_step 会点检查）。"""
     texts = [ev(e) for e in els if e["type"] == "StaticText" and 190 < e["cy"] < 300 and ev(e)]
@@ -272,7 +268,7 @@ def solve_set_clock(els, h=None):
         cur = mdeg if which == "m" else hdeg
         for attempt in range(4):
             if _near(cur, tgt, tol=4):
-                break
+                return True
             tip = mtip if which == "m" else htip
             if tip is None:
                 print("  no tip for", which); break
@@ -290,8 +286,15 @@ def solve_set_clock(els, h=None):
                 cx, cy, hdeg, mdeg, htip, mtip = got
                 cur = mdeg if which == "m" else hdeg
                 print("  after %s drag: hour %.0f min %.0f" % ("minute" if which == "m" else "hour", hdeg, mdeg))
-    _settle("m")
-    _settle("h")
+        ok = _near(cur, tgt, tol=6)
+        if not ok:
+            print("  [%s] not settled: cur %.0f tgt %.0f" % (which, cur, tgt))
+        return ok
+    ok_m = _settle("m")
+    ok_h = _settle("h")
+    if not (ok_m and ok_h):
+        print("  clock: hands did not reach target; refusing to submit")
+        return False
     return True
 
 
@@ -380,7 +383,7 @@ def _answers(els, val):
     return True
 
 
-@register("过了多少", "how much time", "how many hours", "how many minutes", topic="算术")
+@register("过了多少", "how much time", "how many hours", "how many minutes", topic="算术", priority=10)
 def solve_elapsed(els, h=None):
     hh = h or ""
     print("  elapsed:", hh)
@@ -545,7 +548,7 @@ def fmt_time(minutes):
     return "%d:%02d" % (hh, mm)
 
 
-@register("选择匹配的选项", "select the matching", "choose the matching", topic="算术")
+@register("选择匹配的选项", "select the matching", "choose the matching", topic="算术", priority=10)
 def solve_clock_matching(els, h=None):
     opts = parse_options(els)
     if not opts:
@@ -643,7 +646,7 @@ def _set_clock_on_timeline(els, mode="auto"):
     return True
 
 
-@register("这是几点", "what time is it", "what time", topic="算术")
+@register("这是几点", "what time is it", "what time", topic="算术", priority=10)
 def solve_what_time(els, h=None):
     """钟面图 + 输入框 + 带「:」的数字键盘 → 读钟 → 输入 H:MM。"""
     a = np.asarray(Image.open(_shot_clock()).convert("RGB")).astype(int)
@@ -672,19 +675,19 @@ def solve_what_time(els, h=None):
     return True
 
 
-@register("这是多少小时", "how many hours is", topic="算术")
+@register("这是多少小时", "how many hours is", topic="算术", priority=10)
 def solve_hour_on_timeline(els, h=None):
     """钟面 + 0–12 小时数线：把滑块拖到钟面所示的整点。"""
     return _set_clock_on_timeline(els)
 
 
-@register("这是多少分钟", "how many minutes is", topic="算术")
+@register("这是多少分钟", "how many minutes is", topic="算术", priority=10)
 def solve_minute_on_timeline(els, h=None):
     """钟面 + 0–60 分钟数线：把滑块拖到钟面所示的分钟。"""
     return _set_clock_on_timeline(els, mode="minutes")
 
 
-@register("看看下图是多少小时", "看看下图是多少分钟", "多少小时，并填入", topic="算术")
+@register("看看下图是多少小时", "看看下图是多少分钟", "多少小时，并填入", topic="算术", priority=10)
 def solve_hours_from_pic(els, h=None):
     """钟面图 + 输入框：「看看下图是多少小时」→ 读钟 → 填小时数（12 点填 12）。"""
     a = np.asarray(Image.open(_shot_clock()).convert("RGB")).astype(int)

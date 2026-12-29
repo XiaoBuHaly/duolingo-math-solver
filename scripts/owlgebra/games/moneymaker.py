@@ -19,7 +19,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 
 def screenshot(path=None):
     if path is None:
-        path = os.path.join(tempfile.gettempdir(), "owlgebra_moneymaker.jpg")
+        path = os.path.join(tempfile.gettempdir(), "owlgebra_moneymaker_%d.jpg" % os.getpid())
     d = call("screenshot", {"scale": 1})
     r = d.get("result", {})
     data = r.get("data") or r.get("image")
@@ -35,6 +35,7 @@ def read_money():
     p = screenshot()
     blocks = ocr_blocks(p)
     best = None
+    best_area = -1.0
     for b in blocks:
         txt = b.get("text", "")
         m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)", txt)
@@ -42,7 +43,11 @@ def read_money():
             continue
         x, y, w, h = b["bbox"]        # Vision bbox: origin bottom-left, y up
         cy = y + h / 2
-        if cy > 0.45:                 # money bill sits in the upper half
+        if cy <= 0.45:                # money bill sits in the upper half
+            continue
+        area = w * h                  # 钞票字最大；选项卡片里的小数字不抢
+        if area > best_area:
+            best_area = area
             best = float(m.group(1).replace(",", ""))
     return best
 
@@ -85,7 +90,8 @@ def play(max_rounds=80, verbose=True):
     """Play one session. Returns final tracked money."""
     money = read_money()
     if money is None:
-        money = 0.0
+        print("cannot read starting money; aborting instead of playing blind")
+        return None
     if verbose:
         print("start money:", money, flush=True)
     rounds = 0

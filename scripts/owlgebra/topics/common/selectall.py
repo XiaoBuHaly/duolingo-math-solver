@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """算术 · 选择所有匹配的选项 (solve_selectall)。"""
+import re
+
 from ...base import *
 from ...helpers import *
 from ...registry import register
@@ -16,12 +18,9 @@ def solve_selectall(els, h=None):
     target = expr_value(ev(tgt_els[0]))
     btns = [e for e in els if e["type"] == "Button" and e["h"] >= 100 and e["w"] >= 100 and e["cy"] < 760]
     btns = uniq_btns(btns)
-    toks = [e for e in els if e["type"] == "StaticText"]
     picks = []
     for b in btns:
-        inside = [t for t in toks if b["x"] - 2 <= t["cx"] <= b["x"] + b["w"] + 2 and b["y"] - 2 <= t["cy"] <= b["y"] + b["h"] + 2]
-        inside.sort(key=lambda t: t["x"])
-        txt = "".join(ev(t) for t in inside)
+        txt = button_text(b, els)
         v = expr_value(txt)
         print("  opt", txt, v)
         if v == target:

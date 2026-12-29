@@ -74,7 +74,7 @@ def classify(path):
 
 def shot(path=None):
     if path is None:
-        path = os.path.join(tempfile.gettempdir(), "owlgebra_connect.jpg")
+        path = os.path.join(tempfile.gettempdir(), "owlgebra_connect_%d.jpg" % os.getpid())
     d = call("screenshot", {"scale": 1}, timeout=30)
     r = d.get("result", {})
     data = r.get("data") or r.get("image")

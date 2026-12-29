@@ -3,12 +3,25 @@
 """owlgebra.state — 状态机：one_step（答一题）/ drive_step（推进一步）/ drive / run。"""
 import base64
 import os
+import shutil
 import time
 
 from .base import *
 from .base import _sig, _recognizable
 from . import registry
 from duo import call, summary
+
+# 答错页的文案标记（中 + 英）
+_WRONG_CN = ("不正确", "你的答案", "正确答案")
+_WRONG_EN = ("incorrect", "correct answer", "your answer", "not quite", "that's not right")
+
+# 通用弹窗按钮规则绝不自动点的词（消费/付费/跳级等不可逆或高代价操作）
+POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花费", "能量", "升级", "立即购买", "免费试用")
+
+
+def _looks_wrong(t):
+    tl = t.lower()
+    return any(k in t for k in _WRONG_CN) or any(k in tl for k in _WRONG_EN)
 
 
 def dump_error(tag, els, src, extra=""):
@@ -32,6 +45,13 @@ def dump_error(tag, els, src, extra=""):
         open(os.path.join(d, "info.txt"), "w").write(info)
         with open(os.path.join(root, "log.txt"), "a") as f:
             f.write("%s\t%s\t%s\t%s\n" % (ts, tag, heading(els), extra.replace("\n", " ")))
+        # 只保留最新的 200 份现场（截图含用户屏幕内容，也不让目录无限增长）
+        try:
+            dirs = sorted(x for x in os.listdir(root) if os.path.isdir(os.path.join(root, x)))
+            for old in dirs[:-200]:
+                shutil.rmtree(os.path.join(root, old), ignore_errors=True)
+        except Exception:
+            pass
         print("  [dump]", d)
     except Exception as ex:
         print("  [dump failed]", repr(ex))
@@ -75,9 +95,9 @@ def one_step(els=None, src=None):
         if cont3 is not None:
             txts3 = [ev(e) for e in els3 if e["type"] == "StaticText" and ev(e)]
             print("graded; tapping continue:", txts3[:6])
-            wrong = any(("不正确" in t) or ("你的答案" in t) or ("正确答案" in t) for t in txts3)
+            wrong = any(_looks_wrong(t) for t in txts3)
             if wrong:
-                print("  !! wrong answer:", [t for t in txts3 if ("你的答案" in t or "正确答案" in t or "不正确" in t)][:3])
+                print("  !! wrong answer:", [t for t in txts3 if _looks_wrong(t)][:3])
                 dump_error("wrong", els3, src3, " | ".join(txts3[:8]))
             tap(cont3["cx"], cont3["cy"])
             time.sleep(SETTLE_AFTER_CONTINUE)
@@ -132,7 +152,7 @@ def drive_step():
     if chk is not None and ev(chk) == "继续":
         tap(chk["cx"], chk["cy"]); time.sleep(SETTLE_AFTER_CONTINUE); return "continue(generic)"
     # 数学填字（小游戏 / 路径上的「游戏：数学填字」节点）：没有 challenge_check_button，检查是左下角普通按钮
-    if chk is None and heading(els) == "在空格中输入正确答案":
+    if chk is None and "在空格中输入正确答案" in heading(els):
         from .games import mathcross
         if mathcross.play(els):
             return "mathcross"
@@ -153,12 +173,19 @@ def drive_step():
     for e in els:
         if e["id"] == "path_active_lesson":
             print("  active lesson cell"); tap(e["cx"], e["cy"]); return "start_active"
-    # popup buttons: prefer bottom primary buttons
-    cand = [e for e in els if e["type"] == "Button" and e["w"] > 200 and e["cy"] > 600 and ev(e) and "跳级" not in ev(e)]
+    # popup buttons: prefer bottom primary buttons, but never auto-tap paid/irreversible ones
+    cand = [e for e in els if e["type"] == "Button" and e["w"] > 200 and e["cy"] > 600 and ev(e)
+            and not any(k in ev(e) for k in POPUP_DENY)]
     if cand:
         e = max(cand, key=lambda x: x["cy"])
         print("  popup tap:", ev(e), e["cx"], e["cy"])
         tap(e["cx"], e["cy"]); return "popup:" + ev(e)
+    denied = [ev(e) for e in els if e["type"] == "Button" and e["w"] > 200 and e["cy"] > 600 and ev(e)
+              and any(k in ev(e) for k in POPUP_DENY)]
+    if denied:
+        print("  popup only has denied buttons; refusing to tap:", denied)
+        print(summary(src))
+        return "unknown"
     # chest: only when nothing else is tappable
     for e in els:
         if e["id"] == "tiered_chest":

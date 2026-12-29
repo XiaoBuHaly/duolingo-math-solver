@@ -61,10 +61,12 @@ def solve_pattern(els, h=None):
         print("  pattern seq err", ex)
     print("  numeric candidates:", cands)
     choice = None
+    choice_t = None
     for val in cands:
         for b, t in opts:
             if expr_value(t) == val:
                 choice = b
+                choice_t = t
                 break
         if choice:
             break
@@ -72,6 +74,6 @@ def solve_pattern(els, h=None):
         # fallback: if only one option value equals a natural continuation...
         print("  no confident choice")
         return None
-    print("  chose option", t)
+    print("  chose option", choice_t)
     tap(choice["cx"], choice["cy"])
     return True

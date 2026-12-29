@@ -6,8 +6,10 @@ import os, sys, time, subprocess, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from owlgebra import drive_step
 
-ICTRL = ["sh", "/root/.ictrl/bin/ictrl.sh"]
+ICTRL_SH = os.environ.get("ICTRL_SH", "/root/.ictrl/bin/ictrl.sh")
+ICTRL = ["sh", ICTRL_SH]
 DUO = "com.duolingo.DuolingoMobile"
+RECOVER_ERRORS = (subprocess.TimeoutExpired, TimeoutError, ConnectionError, OSError, RuntimeError)
 
 def schema_ok(timeout=2):
     try:
@@ -55,12 +57,13 @@ def recover():
 def main(max_steps=200):
     i = 0
     rec = 0
+    wrong_streak = 0
     while i < max_steps:
         print("=== step", i, flush=True)
         try:
             st = drive_step()
-        except (subprocess.TimeoutExpired, TimeoutError, ConnectionError) as ex:
-            print("TIMEOUT:", ex.cmd, flush=True)
+        except RECOVER_ERRORS as ex:
+            print("TIMEOUT:", ex, flush=True)
             rec += 1
             if rec > 3:
                 print("too many recoveries"); break
@@ -70,7 +73,15 @@ def main(max_steps=200):
         except Exception as ex:
             print("EXC:", repr(ex), flush=True)
             break
+        rec = 0
         print(" ->", st, flush=True)
+        if st == "wrong":
+            wrong_streak += 1
+            if wrong_streak >= 3:
+                print("too many wrong answers in a row; stopping for a check")
+                break
+        else:
+            wrong_streak = 0
         if st in ("unknown", "failed"):
             # maybe a transient/animating screen: re-read a few times
             recovered_step = False
@@ -82,7 +93,7 @@ def main(max_steps=200):
                     if st2 not in ("unknown", "failed"):
                         recovered_step = True
                         break
-                except (subprocess.TimeoutExpired, TimeoutError, ConnectionError):
+                except RECOVER_ERRORS:
                     if recover():
                         recovered_step = True
                         break
@@ -90,8 +101,6 @@ def main(max_steps=200):
                 i += 1
                 continue
             break
-        if st not in ("continue", "continue(generic)"):
-            pass
         i += 1
     print("DONE steps=", i)
 

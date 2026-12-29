@@ -12,6 +12,9 @@ LABEL_MAC = b"ictrl-v1|mac"
 LABEL_ENC_REQ = b"ictrl-v1|enc-req"
 LABEL_ENC_RESP = b"ictrl-v1|enc-resp"
 
+# 只有读类方法可以安全重发（重试/换连接不会改变设备状态）
+IDEMPOTENT = {"page_source", "screenshot", "logs", "device_info"}
+
 def _hmac(key, data):
     return hmac.new(key, data, hashlib.sha256).digest()
 
@@ -48,10 +51,25 @@ class FastRPC:
         self.conn = None
         self.rid = 0
 
-    def _get_conn(self):
+    def _get_conn(self, timeout=None):
+        timeout = 60.0 if timeout is None else float(timeout)
         if self.conn is None:
-            self.conn = http.client.HTTPConnection(self.host, self.port, timeout=120)
+            self.conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
+        else:
+            self.conn.timeout = timeout
+            try:
+                if self.conn.sock is not None:
+                    self.conn.sock.settimeout(timeout)
+            except Exception:
+                pass
         return self.conn
+
+    def _reset(self):
+        try:
+            if self.conn: self.conn.close()
+        except Exception:
+            pass
+        self.conn = None
 
     def call(self, method, params=None, timeout=60.0):
         self.rid += 1
@@ -65,10 +83,16 @@ class FastRPC:
         tag = _hmac(k_mac, signed)
         payload = json.dumps({"v": 1, "tok": self.tok, "ts": ts, "nonce": nonce.hex(),
                               "ct": base64.b64encode(ct).decode(), "tag": tag.hex()}).encode()
+        idem = method in IDEMPOTENT
+        # 非幂等操作（tap/drag/type…）不复用旧连接、不重试：请求可能已被服务端执行，
+        # 重发会把同一个动作做两次（旧连接也可能早已被服务端关掉）。
+        if not idem:
+            self._reset()
         status = None; data = b""
-        for attempt in range(2):
+        attempts = 2 if idem else 1
+        for attempt in range(attempts):
             try:
-                c = self._get_conn()
+                c = self._get_conn(timeout)
                 c.request("POST", "/rpc", body=payload,
                           headers={"Content-Type": "application/json", "Connection": "keep-alive"})
                 r = c.getresponse()
@@ -76,12 +100,8 @@ class FastRPC:
                 status = r.status
                 break
             except Exception:
-                try:
-                    if self.conn: self.conn.close()
-                except Exception:
-                    pass
-                self.conn = None
-                if attempt == 1:
+                self._reset()
+                if attempt == attempts - 1:
                     raise
         if status != 200:
             raise RuntimeError("rpc %s: %s" % (status, data[:200]))

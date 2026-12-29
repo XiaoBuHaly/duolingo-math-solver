@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """算术 · 输入正确答案（数字键盘） (solve_input_answer / solve_keypad)。"""
+import re
+
 from ...base import *
 from ...helpers import *
 from ...registry import register

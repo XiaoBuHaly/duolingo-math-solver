@@ -14,7 +14,9 @@
 （「学习主题」的算术第 1 级 / 第 2 级 / 几何 / 代数 是 App 的另一种切法，不在这里建目录。）
 「数学小游戏」在 owlgebra/games/。
 
-import 顺序 = 注册优先级（先到先得）：common 的前三个 → grade2（认识时间，要排在 fillseq 前面）→ 其余 common。
+import 顺序 = 缺省匹配优先级（先到先得）：common 的前三个 → grade2 → 其余 common。
+专属题型的 @register(..., priority=10) 会排在所有默认 priority=0 的关键词之前（认识时间已用 priority=10，
+所以不再依赖「必须 import 在 fillseq 前面」）。
 """
 from .common import input_answer, choice, match  # noqa: F401
 from . import grade2  # noqa: F401

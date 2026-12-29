@@ -13,7 +13,8 @@ def main():
     if cmd == "one":
         one_step()
     elif cmd == "run":
-        run(int(sys.argv[2]) if len(sys.argv) > 2 else 20)
+        from .state import drive
+        drive(int(sys.argv[2]) if len(sys.argv) > 2 else 20)
     elif cmd == "show":
         els, src = read()
         print(summary(src))

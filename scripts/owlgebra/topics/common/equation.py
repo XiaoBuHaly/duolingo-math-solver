@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """算术 · 完成这个等式 (solve_equation)。"""
+import re
+import time
+
 from ...base import *
 from ...helpers import *
 from ...registry import register
@@ -24,14 +27,6 @@ def solve_equation(els, h=None):
     nums = [t for t in tiles if re.fullmatch(r"\d+", ev(t))]
     print("  target", target, "nums", [ev(t) for t in nums], "ops", [ev(t) for t in ops])
     import itertools
-    from fractions import Fraction
-    def ev_frac(x):
-        y = x.replace("×", "*").replace("÷", "/")
-        y = re.sub(r"\d+", lambda m: "Fraction(%s)" % m.group(0), y)
-        try:
-            return eval(y, {"Fraction": Fraction})
-        except Exception:
-            return None
     # 这个题型下方有 5 个虚线槽：要正好用 5 个方块（3 个数 + 2 个运算符）。
     # 先试 k=3（5 格），没有再退到 k=2 / k=4。
     maxk = min(len(nums), 4)
@@ -48,7 +43,7 @@ def solve_equation(els, h=None):
                     if i < k - 1:
                         parts.append(norm(ops[opidx[i]]))
                 expr = "".join(parts)
-                if ev_frac(expr) == target:
+                if frac_value(expr) == target:
                     print("  build", expr, "=", target)
                     for i in range(k):
                         tap(nums[idxs[i]]["cx"], nums[idxs[i]]["cy"])

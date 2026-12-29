@@ -1,27 +1,66 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """owlgebra.helpers — 表达式 / 挖空 / 选项 的解析小工具。"""
-import re
+import ast, re
+from fractions import Fraction
 from .base import *
+
+__all__ = ["expr_value", "frac_value", "parse_expr", "parse_expr_rows", "blank_pattern",
+           "solve_blank", "parse_options", "button_text"]
+
+
+def frac_value(expr):
+    """安全算术求值：整数/小数常量、+ − × ÷、括号、一元正负号 → Fraction，否则 None。
+
+    用 ast 白名单节点求值，不走 eval；不做变量/属性/函数调用。"""
+    if not isinstance(expr, str):
+        return None
+    s = expr.replace(" ", "").replace("−", "-").replace("–", "-")
+    s = s.replace("×", "*").replace("÷", "/").replace("?", "").rstrip("=")
+    if not s or not re.fullmatch(r"[0-9+\-*/().]+", s):
+        return None
+    try:
+        tree = ast.parse(s, mode="eval")
+    except SyntaxError:
+        return None
+
+    def _eval(n):
+        if isinstance(n, ast.Expression):
+            return _eval(n.body)
+        if isinstance(n, ast.Constant):
+            if isinstance(n.value, bool) or not isinstance(n.value, (int, float)):
+                raise ValueError("unsupported constant")
+            return Fraction(str(n.value))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.UAdd, ast.USub)):
+            v = _eval(n.operand)
+            return v if isinstance(n.op, ast.UAdd) else -v
+        if isinstance(n, ast.BinOp):
+            a, b = _eval(n.left), _eval(n.right)
+            if isinstance(n.op, ast.Add):
+                return a + b
+            if isinstance(n.op, ast.Sub):
+                return a - b
+            if isinstance(n.op, ast.Mult):
+                return a * b
+            if isinstance(n.op, ast.Div):
+                return a / b
+        raise ValueError("unsupported expression")
+
+    try:
+        return _eval(tree)
+    except Exception:
+        return None
 
 
 def expr_value(expr):
     """Evaluate simple arithmetic expression string, returns int/float or None."""
-    s = expr.replace(" ", "").replace("−", "-").replace("–", "-").replace("?", "")
-    s = s.rstrip("=")
-    if not s:
+    v = frac_value(expr)
+    if v is None:
         return None
-    s = s.replace("×", "*").replace("÷", "/")
-    try:
-        # only allow digits and + - * /
-        if not re.fullmatch(r"\d+([+\-*/]\d+)*", s):
-            return None
-        v = eval(s)
-        if isinstance(v, float) and v.is_integer():
-            return int(v)
-        return v
-    except Exception:
-        return None
+    if v.denominator == 1:
+        return int(v)
+    return float(v)
+
 
 def parse_expr(els):
     """Expression above the answer area: tokens with y<400, sorted by x."""
@@ -31,6 +70,7 @@ def parse_expr(els):
     toks.sort(key=lambda e: e["x"])
     s = "".join(ev(e) for e in toks)
     return s
+
 
 def parse_expr_rows(els):
     toks = [e for e in els if e["type"] == "StaticText" and 40 < e["cy"] < 400 and ev(e) and not (e["cy"] < 160 and e["h"] >= 20)]
@@ -55,6 +95,7 @@ def parse_expr_rows(els):
         out.append(rs)
     return "".join(out)
 
+
 def blank_pattern(els):
     toks = []
     for e in els:
@@ -64,6 +105,7 @@ def blank_pattern(els):
             toks.append((e["x"], "{x}"))
     toks.sort()
     return "".join(t[1] for t in toks)
+
 
 def solve_blank(pat, maxv=1000):
     for x in range(0, maxv + 1):
@@ -75,19 +117,25 @@ def solve_blank(pat, maxv=1000):
                 return x
     return None
 
+
+def button_text(b, els):
+    """Button 的文本：优先自己的 label，否则拼框内的子 StaticText（按 x 从左到右）。"""
+    if ev(b):
+        return ev(b)
+    toks = [t for t in els if t["type"] == "StaticText"
+            and b["x"] - 2 <= t["cx"] <= b["x"] + b["w"] + 2
+            and b["y"] - 2 <= t["cy"] <= b["y"] + b["h"] + 2]
+    toks.sort(key=lambda t: t["x"])
+    return "".join(ev(t) for t in toks)
+
+
 def parse_options(els, ymin=430):
     """Big answer buttons below ymin, with their inner text tokens joined."""
     btns = [e for e in els if e["type"] == "Button" and e["cy"] > ymin and e["h"] >= 60 and e["w"] >= 80 and e["id"] != "challenge_check_button"]
     btns = uniq_btns(btns)
     out = []
-    toks = [e for e in els if e["type"] == "StaticText"]
     for b in btns:
-        if ev(b):
-            out.append((b, ev(b)))
-            continue
-        inside = [t for t in toks if b["x"] - 2 <= t["cx"] <= b["x"] + b["w"] + 2 and b["y"] - 2 <= t["cy"] <= b["y"] + b["h"] + 2]
-        inside.sort(key=lambda t: t["x"])
-        txt = "".join(ev(t) for t in inside)
+        txt = button_text(b, els)
         if txt:
             out.append((b, txt))
     return out

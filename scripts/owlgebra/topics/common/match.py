@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """算术 · 选择配对 (solve_match)。"""
+import re
+
 from ...base import *
 from ...helpers import *
 from ...registry import register
@@ -13,15 +15,9 @@ def solve_match(els, h=None):
     btns = uniq_btns(btns)
     lefts = [b for b in btns if b["cx"] < 196]
     rights = [b for b in btns if b["cx"] >= 196]
-    sts = [t for t in els if t["type"] == "StaticText" and ev(t)]
 
     def btext(b):
-        if ev(b):
-            return ev(b)
-        inside = [t for t in sts if b["x"] - 2 <= t["cx"] <= b["x"] + b["w"] + 2
-                  and b["y"] - 2 <= t["cy"] <= b["y"] + b["h"] + 2]
-        inside.sort(key=lambda t: t["x"])
-        return "".join(ev(t) for t in inside)
+        return button_text(b, els)
 
     ltxt = [btext(b) for b in lefts]
     rtxt = [btext(b) for b in rights]
