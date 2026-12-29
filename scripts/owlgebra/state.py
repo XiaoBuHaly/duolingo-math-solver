@@ -13,7 +13,7 @@ from duo import call, summary
 
 # 答错页的文案标记（中 + 英）
 _WRONG_CN = ("不正确", "你的答案", "正确答案")
-_WRONG_EN = ("incorrect", "correct answer", "your answer", "not quite", "that's not right")
+_WRONG_EN = ("incorrect", "correct answer:", "your answer", "not quite", "that's not right")
 
 # 通用弹窗按钮规则绝不自动点的词（消费/付费/跳级等不可逆或高代价操作）
 POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花费", "能量", "升级", "立即购买", "免费试用")
@@ -21,6 +21,9 @@ POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花�
 
 def _looks_wrong(t):
     tl = t.lower()
+    # 题干里常见的 "choose/select the correct answer" 是中性文案，不是答错
+    if "correct answer" in tl and ("choose" in tl or "select" in tl):
+        return False
     return any(k in t for k in _WRONG_CN) or any(k in tl for k in _WRONG_EN)
 
 

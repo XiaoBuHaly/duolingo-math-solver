@@ -62,12 +62,17 @@ python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
    - **路径页**：`path_lesson_start_button`（「开始 +N 经验」）/ `path_active_lesson` cell / Button「打开宝箱」
    - **结算**：`session_complete_continue`（领取经验）
    - **宝箱**：id `tiered_chest`（全屏 Button）→ tap(196,426)
-   - **弹窗**：底部大按钮（Button，w>200，cy>600，label 非空，排除「跳级」）→ tap
+   - **弹窗**：底部大按钮（Button，w>200，cy>600，label 非空，**排除 POPUP_DENY**：跳级/宝石/购买/订阅/支付/充值/花费/能量/升级/立即购买/免费试用）→ tap；
+     只剩黑名单按钮时拒点并返回 `unknown`（防误点消费/不可逆操作）
    - 都不是 → 返回 `unknown`：停、打印 summary；runner 重试 5 次（每次 0.9 s）后退出 → 人工看
+   - **答错**：批改页文字含「不正确/你的答案/正确答案」或英文 "incorrect / your answer / correct answer:" → 记 `dump_error("wrong")` 后继续，返回状态 `wrong`；
+     runner 连续 3 次 `wrong` 自动停；`unknown` / `timeout` 也会 `dump_error` 存现场到 `scripts/debug_errors/<时间>_<tag>/`（screen.jpg + tree.txt + info.txt，log.txt 一行一条；只保留最新 200 份）
 4. 每步检查 `LAST_BUNDLE`（page_source 的 bundle_id）：不是多邻国 → `launch_app` 拉回前台（用户切去 Minis 时）
 
-`runner.py` 另外处理：超时异常（`TimeoutError/ConnectionError/subprocess.TimeoutExpired`）→ `recover()`：
-`config{stop_server:true}` → `apple-open ictrl://` → 轮询 `/schema` 200 → `launch_app`。
+`runner.py` 另外处理：超时/连接异常（`TimeoutError/ConnectionError/OSError/RuntimeError/subprocess.TimeoutExpired`）→ `recover()`：
+`config{stop_server:true}` → `apple-open ictrl://` → 轮询 `/schema` 200 → `launch_app`。恢复计数在每步成功后清零；连续 3 次 `wrong` 会停。
+
+`duo.call()`：`page_source/screenshot/logs/device_info` 是只读、失败可重试并回退 CLI；**tap/drag/type 等非幂等操作失败不重试、不回退 CLI**（避免同一动作执行两次）。
 
 ## 题型 → handler（owlgebra/topics/common/<题型>.py + topics/grade2/time/time_reading.py；按 heading 关键词中英双语路由）
 
@@ -227,7 +232,7 @@ duolingo-math-solver/
 ## owlgebra 结构（加新题 / 加新单元 / 加新年级）
 
 - 旧 `solver.py` 已改名拆成 `owlgebra/` 包：`from owlgebra import read, ev, tap, find_check, heading, drive_step, one_step, solve_current, register, types, USE_TYPE, type_text …`
-- 路由 = 注册表：`owlgebra/registry.py` 的 `@register(关键词…)` 按**注册顺序**做 heading 小写子串匹配（可传 lambda），先到先得
+- 路由 = 注册表：`owlgebra/registry.py` 的 `@register(关键词…, priority=0)` 按 **priority 大→小**（同 priority 按注册顺序）做 heading 小写子串匹配（可传 lambda）。钟表题用 `priority=10`，不再依赖 import 顺序压过 fillseq 的「填入」
 - **层级（按「年级」视图）**：`topics/<grade>/<unit>/<题型>.py` → `topics/grade2/time/time_reading.py` 这样 3 级
   - 目录名用 ASCII：年级 `grade2..grade7`（grade7=初一），单元 `intro / add_sub_intro / multi_add_sub / add_sub_500 / time / measurement`
   - `common/` = 跨年级/单元共用题型（旧 arithmetic 里的通用 handler）
@@ -238,5 +243,6 @@ duolingo-math-solver/
 - 加一个**新单元** → `topics/grade2/` 下开新目录 + `__init__.py`（docstring + import），再在 `grade2/__init__.py` import（并注意它在 `topics/__init__.py` 里的位置要不要挪到 fillseq 前）
 - 加一个**新年级** → `topics/grade3/…` 已经有了（占位）；有题时往里放 `<unit>/<题型>.py`，并 import
 - 「学习主题」（算术第 1/2 级 / 几何 / 代数）是 App 的另一种切法，**不建目录**；「数学小游戏」是独立一栏 → `owlgebra/games/`
-- 公共零件不够用 → 放 `helpers.py`（纯解析）或 `base.py`（屏幕原语）
+- 公共零件不够用 → 放 `helpers.py`（纯解析：`frac_value` AST 安全求值 / `expr_value` / `button_text` / `parse_options`…）或 `base.py`（屏幕原语：`tap` / `drag` / `read` / `fill_fields` 多字段填写）
+- `fill_fields(els, fields, vals)`：已有正确值跳过、已有错值 `type clear=True` 清空重填（不会 append 成 123）、首格依赖自动聚焦并读屏校验
 - `python3 -m owlgebra types` 随时看注册表
