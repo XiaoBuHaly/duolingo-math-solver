@@ -30,6 +30,10 @@ def solve_keypad(els, h=None):
         print("  blank value:", val)
         if val is None:
             return None
+    tfs = [e for e in els if e["type"] == "TextField"]
+    if tfs:
+        # 统一走 fill_fields：首格自动聚焦（不点）、清空重填、读屏校验、键盘回退
+        return fill_fields(els, tfs[:1], [val])
     if USE_TYPE and type_text(val) is not None:
         return True
     digits = [e for e in els if e["type"] == "Button" and re.fullmatch(r"[0-9]", ev(e)) and e["cy"] > 560]
@@ -40,5 +44,4 @@ def solve_keypad(els, h=None):
             return False
         e = keymap[ch]
         tap(e["cx"], e["cy"])
-    # verify textfield value if available
     return True

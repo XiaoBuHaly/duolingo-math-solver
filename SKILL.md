@@ -79,7 +79,7 @@ python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
 | 标题（中文 / 英文） | 函数 | 要点 |
 |---|---|---|
 | 选择正确答案 / Select the answer | `solve_choice` | StaticText 按 x 拼表达式 → eval；失败：`parse_expr_rows`（竖排多行，行间补「+」，如 20/10/+9 → 39）；有 TextField 挖空 → `blank_pattern`+`solve_blank` 枚举 0–200；选项按 label 或 expr_value 匹配 |
-| 输入正确答案 / Type the answer | `solve_keypad` | eval（可挖空）→ 点数字键盘（Button 1–9/0 在 cy>560） |
+| 输入正确答案 / Type the answer | `solve_keypad` | eval（可挖空）→ `fill_fields`（首格自动聚焦、type 失败回退屏幕键盘；无 TextField 时纯键盘兜底） |
 | 在数线上标出答案 / Answer on the line / 尽可能给出准确的答案 / Get as close as you can | `solve_numberline` | 刻度 StaticText（cy 400–600）→ 线性插值/外推 x；`drag` 从最左刻度到目标 x，y = tick.cy+88（滑块中心 ~600），duration 1.4 |
 | 按规律找答案 | `solve_pattern` | 左右两列（x<196 / ≥196）各自 eval 成数列 → 等公差 → 候选 → 选项 expr_value==候选 |
 | 选择配对 | `solve_match` | 172×172 大按钮两列；`btext()` = label 或子 StaticText 拼接；左列 eval ↔ 右列数字 |
@@ -92,7 +92,7 @@ python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
 
 其它约定：
 - **`AUTO_FOCUS_FIRST`**：填空题第一个空格不用 tap（多邻国自动聚焦首格）；`AUTO_FOCUS_VERIFY=True` 打完读一次屏确认首格（不行才回退去点），设 False 可再省 ~0.25 s
-- **`USE_TYPE`（2026-12-24 起）**：输入数字用 `type{text, fast:true, settle:false}` 一次打整串（≈0.45 s，和一次 tap 一样，但几位数都一次），代替逐位 tap 数字键盘；`type_text(v)` 封装在 owlgebra.base 里，失败自动回退 tap。`solve_keypad / solve_fillseq / solve_multi / solve_vertical`、`mathcross.fill` 都已切。注意：type 只能打进**当前聚焦**的框——第一个空格免 tap（自动聚焦），后面的格子要先 `tap(field)` 再 type（多邻国**不会**自动跳到下一格；连打会 append 进同一格）。`type` 带 `x,y` 反而慢（1.7 s，内部 sleep 0.5 s），别用；`clear:true` 要发退格（1.6 s），只在纠错时用
+- **`USE_TYPE`（2026-12-24 起）**：输入数字用 `type{text, fast:true, settle:false}` 一次打整串（≈0.45 s，和一次 tap 一样，但几位数都一次），代替逐位 tap 数字键盘；`type_text(v)` 封装在 owlgebra.base 里，失败自动回退 tap。`solve_keypad / solve_fillseq / solve_multi / solve_vertical / time_reading`、`mathcross.fill`（强制键盘）都通过 `fill_fields` 使用。注意：type 只能打进**当前聚焦**的框——第一个空格免 tap（自动聚焦），后面的格子要先 `tap(field)` 再 type（多邻国**不会**自动跳到下一格；连打会 append 进同一格）。`type` 带 `x,y` 反而慢（1.7 s，内部 sleep 0.5 s），别用；`clear:true` 要发退格（1.6 s），只在纠错时用
 - **`SETTLE_AFTER_CONTINUE = 0.35`**：点「继续」后等 0.35 s 再做下一步。太快（~0.3 s 内）点选项 / 拖数线滑块 / type 偶尔会丢（选项没选上、滑块不动、字没进框）→ 检查空点、poll 超时 unknown
 - 所有 tap/drag 都带 `settle:false`（快了 ~1.3 s/次）；`FAST=True` 在 owlgebra/base.py 顶部
 - `parse_expr` 的 heading 过滤：cy<160 且 h≥20 的 StaticText 不算算式 token
@@ -113,7 +113,10 @@ python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
 - 每轮迭代 ~1.2–1.6 s；90 s 能连 ~29 条
 
 ### 数学填字（owlgebra/games/mathcross.py）
-- TextField 网格（约 40×40/格）；横/竖**连续**格 = 算式（横向左→右、纵向从上→下）；数字键盘 + 「检查」(72,797)
+- **钟表题（`time_reading.py`，grade2/time）**：读钟 `_hub_hand_pts` 只取「从钟心向外延伸的指针蓝块」（连通块 `near/rmax ≤ 0.45`），**不要把外圈蓝色高亮数字（如蓝色「11」「12」）算进指针聚类**——否则 11:00 会读成 12:01
+- **拖针（标出以下时间）要处理时针联动**：时针会随分针转动（像真钟），`tgt_h = hh*30 + mm*0.5` 已含分钟偏移，但仍要「先调分 → 再调时 → 重新读屏核对两根针」最多 3 轮；判据 = 分针在目标 ±3°、时针 ±6°、且按两针读出时间 == 目标时间。**达不到返回 False（`one_step` 不点检查）**，绝不要带着误差提交
+
+- TextField 网格（约 40×40/格）；横/竖**连续**格 = 算式（横向左→右、纵向从上→下）；数字键盘 + 「检查」(72,797)；**这题的「检查」不认 `type` 填的格子**，所以 `mathcross.fill` 调 `fill_fields(..., use_type=False, auto_focus=False, verify=False)` 用屏幕键盘逐格点
 - 解析：`(cx,cy)` → 网格；`find_runs` 找连续段（步长 ~40）→ `pattern_of` 生成 `{cx,cy}` 占位模式（如 `9-{277,219}=5`）
 - 求解：反复找「只剩 1 个未知数」的等式 → 枚举 0–99 使左右相等（Fraction 算 ×÷）；`fill()` 逐格 tap+数字 → 点检查
 
@@ -236,7 +239,7 @@ duolingo-math-solver/
 - **层级（按「年级」视图）**：`topics/<grade>/<unit>/<题型>.py` → `topics/grade2/time/time_reading.py` 这样 3 级
   - 目录名用 ASCII：年级 `grade2..grade7`（grade7=初一），单元 `intro / add_sub_intro / multi_add_sub / add_sub_500 / time / measurement`
   - `common/` = 跨年级/单元共用题型（旧 arithmetic 里的通用 handler）
-  - 注册顺序在 `topics/__init__.py` 里手动排：`common 的前三个 → grade2 → 其余 common`（**`grade2/time/time_reading.py` 必须排在 `fillseq` 前面**，否则「填入」会把钟表题抢走）
+  - 注册顺序在 `topics/__init__.py` 里手动排：`common 的前三个 → grade2 → 其余 common`；但**优先级由 `priority` 决定（大者先匹配）**，`time_reading` 用 `priority=10` 压过 `fillseq` 的「填入」，不再依赖 import 顺序
   - 相对 import：`common/x.py` 用 3 个点（`from ...base import *`）；`grade2/time/x.py` 用 4 个点（`from ....base import *`）
 - 加一个**共用新题型** → `topics/common/` 新建 `xxx.py`（照抄现有文件的头），再在 `topics/__init__.py` 的 import 序列里按优先级插
 - 加一个**某单元专属题型** → `topics/grade2/<unit>/` 下新建 `xxx.py`（4 个点 import），该单元的 `__init__.py` 里 `from . import xxx`
@@ -244,5 +247,5 @@ duolingo-math-solver/
 - 加一个**新年级** → `topics/grade3/…` 已经有了（占位）；有题时往里放 `<unit>/<题型>.py`，并 import
 - 「学习主题」（算术第 1/2 级 / 几何 / 代数）是 App 的另一种切法，**不建目录**；「数学小游戏」是独立一栏 → `owlgebra/games/`
 - 公共零件不够用 → 放 `helpers.py`（纯解析：`frac_value` AST 安全求值 / `expr_value` / `button_text` / `parse_options`…）或 `base.py`（屏幕原语：`tap` / `drag` / `read` / `fill_fields` 多字段填写）
-- `fill_fields(els, fields, vals)`：已有正确值跳过、已有错值 `type clear=True` 清空重填（不会 append 成 123）、首格依赖自动聚焦并读屏校验
+- **所有 TextField 填空统一走 `fill_fields(els, fields, vals, use_type=…, auto_focus=…, verify=…, keymap=…)`**（base.py，2026-12-29 收敛）：首格依赖自动聚焦不点（`auto_focus`），已有正确值跳过、已有错值 `type clear=True` 重填（不 append 成 123），打完读屏核对**所有写过的格子**、不符的点框清空重填；键盘回退支持 0-9 及 `:`（`：`）、`.`、`-`（`−` 等全角）键，比对时做全角负号/冒号/空格归一。**不要在 handler 里手写 `tap(tf)` + `type_text`**。特殊场景传参：`mathcross`（数学填字）用 `use_type=False, auto_focus=False, verify=False`（它的「检查」不认 type 填的格子，必须每格点一下再点屏幕键盘）
 - `python3 -m owlgebra types` 随时看注册表

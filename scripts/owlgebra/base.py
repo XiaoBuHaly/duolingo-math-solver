@@ -42,64 +42,122 @@ def type_text(text, clear=False):
     return None
 
 
+def _norm_val(s):
+    """输入框文字归一：全角负号/连字符、全角冒号、空格差异不算不一致（屏幕键盘的 − 是 U+2212）。"""
+    return (str(s or "").strip()
+            .replace("\u2212", "-").replace("\u2013", "-").replace("\uff0d", "-")
+            .replace("\uff1a", ":").replace(" ", ""))
+
+
 def _field_value_ok(els_after, field, want):
     cand = [e for e in els_after if e["type"] == "TextField"
             and abs(e["cx"] - field["cx"]) < 12 and abs(e["cy"] - field["cy"]) < 12]
     if not cand:
         return None
-    v = (cand[0].get("value") or "").strip()
-    return v == str(want).strip()
+    v = _norm_val(cand[0].get("value"))
+    return v == _norm_val(want)
 
 
-def fill_fields(els, fields, vals):
-    """依次把 vals 填进 fields（TextField 列表）。
+_KEY_ALT = {":": [":", "："], "-": ["-", "\u2212", "\uff0d"], ".": [".", "\uff0e"]}
 
-    已有正确值的格子跳过；已有错误值的先清空再填（type clear=True），不会 append 成 "123"。
-    第一个空格默认靠自动聚焦；打完读屏确认首格，没进去再点它重填。
-    成功返回 True，缺按键/无法清空返回 False。
+
+def _keypad_map(els, min_cy=500):
+    """数字键盘按钮：0-9 以及小数点/冒号/负号（「这是几点」有 : 键，小數题有 . 键）。"""
+    km = {}
+    for e in els:
+        if e["type"] != "Button" or e["cy"] <= min_cy:
+            continue
+        t = ev(e)
+        if re.fullmatch(r"[0-9]", t) or t in (":", "\uff1a", "-", "\u2212", "\uff0d", ".", "\uff0e"):
+            km[t] = e
+    return km
+
+
+def _key_for(ch, km):
+    for k in _KEY_ALT.get(ch, [ch]):
+        if k in km:
+            return km[k]
+    return None
+
+
+def _put_value(sv, cur, use_type, km, force_clear=False):
+    """往已聚焦的输入框写 sv；cur 为框内已有文本。force_clear=True 时强制先清空。返回是否成功。"""
+    if use_type:
+        if type_text(sv, clear=(bool(cur) or force_clear)) is not None:
+            return True
+    if cur:
+        # 清不掉就不硬填，避免 append 成 "123"
+        print("  field already has %r, cannot clear" % cur)
+        return False
+    for ch in sv:
+        k = _key_for(ch, km)
+        if k is None:
+            print("  missing digit", ch)
+            return False
+        tap(k["cx"], k["cy"])
+    return True
+
+
+def _cur_value_after(els_after, field):
+    cand = [e for e in els_after if e["type"] == "TextField"
+            and abs(e["cx"] - field["cx"]) < 12 and abs(e["cy"] - field["cy"]) < 12]
+    return (cand[0].get("value") or "") if cand else ""
+
+
+def fill_fields(els, fields, vals, use_type=None, auto_focus=None, verify=None, keymap=None):
+    """统一的「往 TextField 输入」方法（所有题型的填空都走这里，别在各 handler 里手写 tap/type）。
+
+    - 多邻国自动把光标放在第一个输入框：首个空格默认不再点它（auto_focus=True），
+      依赖自动聚焦时打完读屏确认，没进去再点它重填（AUTO_FOCUS_VERIFY）。
+    - 其余格子一律先点聚焦；已有正确值跳过；已有错值先 clear 再填，绝不 append。
+    - 默认可用 type 一次打整串（约 0.45s），失败回退屏幕键盘；特殊场景可传：
+        use_type=False     只允许点屏幕键盘（如数学填字「检查」不认 type 填的格子）
+        auto_focus=False   每格都先点（如填字里逐格跳转）
+        verify=False       不读屏校验（如填字格子的 value 不反映已输入内容）
+        keymap=...         自定义键盘按钮表
+    返回 True/False。
     """
     if not fields:
         return False
-    keymap = {}
-    for e in els:
-        if e["type"] == "Button" and re.fullmatch(r"[0-9]", ev(e)) and e["cy"] > 500:
-            keymap[ev(e)] = e
-    verify_first = False
+    use_type = USE_TYPE if use_type is None else use_type
+    auto_focus = AUTO_FOCUS_FIRST if auto_focus is None else auto_focus
+    verify = AUTO_FOCUS_VERIFY if verify is None else verify
+    km = keymap if keymap is not None else _keypad_map(els)
+    fields = list(fields)
+    vals = list(vals)
+    n_f = min(len(fields), len(vals))
+    fields, vals = fields[:n_f], vals[:n_f]
+    jobs = []          # 实际动过的格子 (field, sv, used_auto)
     for i, (f, v) in enumerate(zip(fields, vals)):
         sv = str(v)
         cur = (f.get("value") or "").strip()
-        if cur == sv:
+        if _norm_val(cur) == _norm_val(sv):
             continue
-        auto = bool(AUTO_FOCUS_FIRST and i == 0 and cur == "")
+        auto = bool(auto_focus and i == 0 and cur == "")
         if not auto:
             tap(f["cx"], f["cy"])
-        if cur:
-            if USE_TYPE and type_text(sv, clear=True) is not None:
-                continue
-            print("  field already has %r, cannot clear without type" % cur)
+        if not _put_value(sv, cur, use_type, km):
             return False
-        if USE_TYPE and type_text(sv) is not None:
-            if auto:
-                verify_first = True
-            continue
-        for ch in sv:
-            k = keymap.get(ch)
-            if k is None:
-                print("  missing digit", ch)
-                return False
-            tap(k["cx"], k["cy"])
-        if auto:
-            verify_first = True
-    if verify_first and AUTO_FOCUS_VERIFY:
+        jobs.append((f, sv, auto))
+    if verify and jobs:
+        # 一次读屏核对全部写过的格子；不一致的重新点框、清空重填一次
         els2, _ = read()
-        if _field_value_ok(els2, fields[0], vals[0]) is False:
-            print("  first field did not auto-focus → tap & retype")
-            tap(fields[0]["cx"], fields[0]["cy"])
-            if not (USE_TYPE and type_text(vals[0], clear=True) is not None):
-                for ch in str(vals[0]):
-                    k = keymap.get(ch)
-                    if k:
-                        tap(k["cx"], k["cy"])
+        for f, sv, _auto in jobs:
+            ok = _field_value_ok(els2, f, sv)
+            if ok is False:
+                print("  field value mismatch, tap & retype:", sv)
+                tap(f["cx"], f["cy"])
+                if use_type and type_text(sv, clear=True) is not None:
+                    continue
+                # 不能用 type 时：只有在确定框是空的（或刚清空）的前提下才用屏幕键盘重填
+                cur_after = _cur_value_after(els2, f)
+                if cur_after or cur_after is None:
+                    return False
+                for ch in sv:
+                    k = _key_for(ch, km)
+                    if k is None:
+                        return False
+                    tap(k["cx"], k["cy"])
     return True
 
 

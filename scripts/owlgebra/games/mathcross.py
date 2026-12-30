@@ -11,7 +11,7 @@
 import os, sys, time, re
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # → scripts/ (duo.py)
-from owlgebra import read, ev, tap, type_text, USE_TYPE
+from owlgebra import read, ev, tap, fill_fields
 from owlgebra.helpers import frac_value
 
 def norm(s):
@@ -110,18 +110,18 @@ def keypad(els):
     return km
 
 def fill(assign, grid, els):
+    """逐格输入：统一走 fill_fields 的特殊模式。
+
+    这题极特殊：「检查」不认 type 填出来的格子，必须用屏幕键盘逐键点，且每格都要点一下聚焦
+    （所以 use_type=False, auto_focus=False, verify=False）。
+    """
     km = keypad(els)
     if not km:
         print("no keypad found"); return False
-    for k in sorted(assign):
-        f = grid[k]
-        tap(f["cx"], f["cy"])
-        # 这题的「检查」不认 type 填出来的格子（会当没填），必须用屏幕键盘点：别用 type_text
-        for ch in assign[k]:
-            if ch not in km:
-                print("missing key", ch); return False
-            tap(km[ch]["cx"], km[ch]["cy"])
-    return True
+    ks = sorted(assign)
+    fields = [grid[k] for k in ks]
+    vals = [assign[k] for k in ks]
+    return fill_fields(els, fields, vals, use_type=False, auto_focus=False, verify=False, keymap=km)
 
 def play(els=None, verbose=True):
     """解当前「数学填字」盘：解析 → 求解 → 逐格填入 → 点「检查」。

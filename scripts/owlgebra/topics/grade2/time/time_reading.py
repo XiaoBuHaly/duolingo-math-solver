@@ -262,40 +262,69 @@ def solve_set_clock(els, h=None):
     tgt_m = (mm * 6) % 360
     tgt_h = ((hh % 12) * 30 + mm * 0.5) % 360          # 时针含分钟偏移（3:29 → 104.5°）
 
-    def _settle(which):
+    def _settle(which, max_attempts=6):
+        """把某根指针调到目标角度附近；返回最后一次读到的角度（非收敛判定，交给外层复核）。
+
+        区分两种失败：
+        - 拖了但指针没动（cur 几乎没变）→ 起得太短/太轻，用「先甩过 30° 再回拨」放大行程；
+        - 指针动了只是差几度 → 直接朝目标小步修正，不甩过头（甩过头反而更容易被带偏）。
+        """
         nonlocal cx, cy, hdeg, mdeg, htip, mtip
         tgt = tgt_m if which == "m" else tgt_h
         cur = mdeg if which == "m" else hdeg
-        for attempt in range(4):
-            if _near(cur, tgt, tol=4):
-                return True
+        tol = 3.0 if which == "m" else 5.0
+        for attempt in range(max_attempts):
+            if _near(cur, tgt, tol=tol):
+                return cur
             tip = mtip if which == "m" else htip
             if tip is None:
-                print("  no tip for", which); break
-            print("  [%s] try#%d tip r=%.0f at (%d,%d) cur=%.0f tgt=%.0f" % (which, attempt, tip[0], tip[1], tip[2], cur, tgt))
-            if attempt >= 1 and abs((tgt - cur + 180) % 360 - 180) < 20:
-                # 小角度：从指尖甩过 30° 再回拨
-                _drag_hand_tip(cx, cy, tip, cur, tgt + 30)
-                got = _clock_state_tips(_shot_clock())
-                if got:
-                    cx, cy, hdeg, mdeg, htip, mtip = got
-                    cur = mdeg if which == "m" else hdeg
-            _drag_hand_tip(cx, cy, (mtip if which == "m" else htip) or tip, cur, tgt)
+                print("  no tip for", which); return cur
+            print("  [%s] try#%d tip r=%.0f cur=%.0f tgt=%.0f" % (which, attempt, tip[0], cur, tgt))
+            prev_cur = cur
+            _drag_hand_tip(cx, cy, tip, cur, tgt)
             got = _clock_state_tips(_shot_clock())
             if got:
                 cx, cy, hdeg, mdeg, htip, mtip = got
                 cur = mdeg if which == "m" else hdeg
                 print("  after %s drag: hour %.0f min %.0f" % ("minute" if which == "m" else "hour", hdeg, mdeg))
-        ok = _near(cur, tgt, tol=6)
-        if not ok:
-            print("  [%s] not settled: cur %.0f tgt %.0f" % (which, cur, tgt))
-        return ok
-    ok_m = _settle("m")
-    ok_h = _settle("h")
-    if not (ok_m and ok_h):
-        print("  clock: hands did not reach target; refusing to submit")
-        return False
-    return True
+            if abs((cur - prev_cur + 180) % 360 - 180) < 2 and not _near(cur, tgt, tol=tol):
+                # 指针没跟着动：先甩过 30° 再回拨目标
+                _drag_hand_tip(cx, cy, mtip if which == "m" else htip, cur, tgt + 30)
+                got = _clock_state_tips(_shot_clock())
+                if got:
+                    cx, cy, hdeg, mdeg, htip, mtip = got
+                    cur = mdeg if which == "m" else hdeg
+        return cur
+
+    # 时针随分针联动（像真钟）：先调分（会把时针带偏），再调时针，最后重新读屏核对两根针。
+    # 判据：分针四舍五入正好 mm、时针接近目标角，且按两根针读出的时间等于目标时间。
+    # 达不到就不返回 True（外层返回 False，不会点「检查」提交错题）。
+    want_min = (hh % 12) * 60 + mm
+
+    def _both_ok():
+        return (_near(mdeg, tgt_m, 3) and _near(hdeg, tgt_h, 6)
+                and clock_to_minutes(hdeg, mdeg) == want_min)
+
+    for rnd in range(3):
+        _settle("m")
+        _settle("h")
+        got = _clock_state_tips(_shot_clock())
+        if got:
+            cx, cy, hdeg, mdeg, htip, mtip = got
+        print("  clock settle round %d: hour %.0f (tgt %.1f) min %.0f (tgt %d) read=%s"
+              % (rnd, hdeg, tgt_h, mdeg, tgt_m, fmt_time(clock_to_minutes(hdeg, mdeg))))
+        if _both_ok():
+            return True
+        # 下一轮换顺序「先时后分」试试：适用于先动时针不太推时针的场景
+        if rnd == 0 and _near(hdeg, tgt_h, 6) and not _near(mdeg, tgt_m, 3):
+            _settle("m")
+            got = _clock_state_tips(_shot_clock())
+            if got:
+                cx, cy, hdeg, mdeg, htip, mtip = got
+            if _both_ok():
+                return True
+    print("  clock: hands did not reach target; refusing to submit (hour %.0f tgt %.0f, min %.0f tgt %d)" % (hdeg, tgt_h, mdeg, tgt_m))
+    return False
 
 
 # ---------------- 「过了多少小时？」：两个钟（开始/结束）读数求差 ----------------
@@ -372,15 +401,11 @@ def clock_to_minutes(hour_deg, minute_deg):
 
 
 def _answers(els, val):
-    """在当前聚焦 TextField 里输入 val（先 tap 聚焦）。"""
+    """单框输入：统一走 base.fill_fields（首格自动聚焦不点、读屏校验、键盘兜底）。"""
     tfs = [e for e in els if e["type"] == "TextField"]
     if not tfs:
         return False
-    tap(tfs[0]["cx"], tfs[0]["cy"])
-    time.sleep(0.2)
-    if type_text(str(val)) is None:
-        return False
-    return True
+    return fill_fields(els, tfs[:1], [val])
 
 
 @register("过了多少", "how much time", "how many hours", "how many minutes", topic="算术", priority=10)
@@ -420,30 +445,38 @@ def _disks(comps):
     return out
 
 
-def _hands_for_disk(comps, d):
-    """一个钟盘的两根指针角度 → (hour_deg, minute_deg)；读不出返回 None。
+def _hub_hand_pts(comps, d):
+    """只取从中心向外延伸的指针蓝块作为指针像素：(x, y, r)。
 
-    取半径 12..100 的大块（n≥150，小数字块不算）蓝像素，按角度 2-means 聚成两簇；
-    短的是时针、长的是分针；角度取簇内圆形均值。
+    区分指针与被高亮数字（如蓝色「11」「12」）靠的是连通块形状而不是绝对距离：
+    指针从钟心附近向外伸长（最近像素/最远像素 = near/rmax ≈ 0.22–0.31），
+    数字是浮在数字圈上的一小团（near/rmax ≈ 0.78–0.88）。
+    旧实现取「90px 内最大的 2 块」，会把高亮数字当指针（11:00 曾被读成时针 355° 分针 6°）。
+    两根针连成一整块时，用这一块里的全部像素做角度聚类即可。
     """
     cx, cy = d["cx"], d["cy"]
-    # 指针候选：钟心附近（<60px）最大的 2 个连通块（数字小块会被刷掉）
-    cands = []
-    for c in comps:
-        if c is d:
-            continue
-        if c["n"] < 60:
-            continue
-        near = min(math.hypot(p[0] - cx, p[1] - cy) for p in c["pts"])
-        if near <= 90:
-            cands.append((c["n"], c))
-    cands.sort(key=lambda t: -t[0])
     pts = []
-    for _, c in cands[:2]:
+    for c in comps:
+        if c is d or c["n"] < 40:
+            continue
+        rs = [math.hypot(p[0] - cx, p[1] - cy) for p in c["pts"]]
+        near, rmax_c = min(rs), max(rs)
+        if rmax_c < 25 or near > 45 or near > 0.45 * rmax_c:
+            continue
         for p in c["pts"]:
             r = math.hypot(p[0] - cx, p[1] - cy)
             if 12 <= r <= 100:
                 pts.append((p[0], p[1], r))
+    return pts
+
+
+def _hands_for_disk(comps, d):
+    """一个钟盘的两根指针角度 → (hour_deg, minute_deg)；读不出返回 None。
+
+    取紧贴钟心的蓝像素（见 _hub_hand_pts）按角度 2-means 聚成两簇；短的是时针、长的是分针。
+    """
+    cx, cy = d["cx"], d["cy"]
+    pts = _hub_hand_pts(comps, d)
     if len(pts) < 40:
         return None
     rmax = max(p[2] for p in pts)
@@ -482,20 +515,7 @@ def _clock_state_tips(path):
         return None
     d = max(disks, key=lambda c: c["n"])
     cx, cy = d["cx"], d["cy"]
-    cands = []
-    for c in comps:
-        if c is d or c["n"] < 60:
-            continue
-        near = min(math.hypot(p[0] - cx, p[1] - cy) for p in c["pts"])
-        if near <= 90:
-            cands.append((c["n"], c))
-    cands.sort(key=lambda t: -t[0])
-    pts = []
-    for _, c in cands[:2]:
-        for p in c["pts"]:
-            r = math.hypot(p[0] - cx, p[1] - cy)
-            if 12 <= r <= 100:
-                pts.append((p[0], p[1], r))
+    pts = _hub_hand_pts(comps, d)
     if len(pts) < 40:
         return None
     rmax = max(p[2] for p in pts)
@@ -661,18 +681,8 @@ def solve_what_time(els, h=None):
     tfs = [e for e in els if e["type"] == "TextField"]
     if not tfs:
         return None
-    tap(tfs[0]["cx"], tfs[0]["cy"])
-    time.sleep(0.2)
-    r = type_text(want)
-    if r is None:
-        # 回退：逐键输入（含 : 键）
-        km = {ev(e): e for e in els if e["type"] == "Button" and ev(e) in list("0123456789:") and e["cy"] > 600}
-        for ch in want:
-            k = km.get(ch)
-            if not k:
-                print("  what-time: no key", ch); return False
-            tap(k["cx"], k["cy"])
-    return True
+    # 统一走 fill_fields：首格自动聚焦、':' 键键盘回退、读屏校验都在里面
+    return fill_fields(els, tfs[:1], [want])
 
 
 @register("这是多少小时", "how many hours is", topic="算术", priority=10)
