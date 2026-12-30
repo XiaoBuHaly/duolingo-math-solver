@@ -3,6 +3,7 @@
 """owlgebra.state — 状态机：one_step（答一题）/ drive_step（推进一步）/ drive / run。"""
 import base64
 import os
+import re
 import shutil
 import time
 
@@ -16,7 +17,11 @@ _WRONG_CN = ("不正确", "你的答案", "正确答案")
 _WRONG_EN = ("incorrect", "correct answer:", "your answer", "not quite", "that's not right")
 
 # 通用弹窗按钮规则绝不自动点的词（消费/付费/跳级等不可逆或高代价操作）
-POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花费", "能量", "升级", "立即购买", "免费试用")
+POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花费", "能量", "升级", "立即购买", "免费试用",
+              "订购", "立省", "开通", "续费", "super")
+# 弹窗关闭/放弃类按钮（「放弃我的折扣」「关闭」等）——优先于普通弹窗按钮，避免点到付费 CTA
+POPUP_CLOSE = ("关闭", "close", "放弃", "以后再说", "暂不", "取消")
+_LAST_DUMP = {"key": None, "t": 0}
 
 
 def _looks_wrong(t):
@@ -31,6 +36,17 @@ def dump_error(tag, els, src, extra=""):
     """把一次失败（答错 / unknown）的现场存下来，方便事后 debug：
     scripts/debug_errors/<时间>_<tag>/ 里放截图 jpg + 无障碍树 txt + info.txt；同目录 log.txt 追加一行。
     """
+    try:
+        sig = (_sig(els, src) or "")[:400]
+        key = (tag, heading(els), sig)
+        now = time.time()
+        if _LAST_DUMP["key"] == key and now - _LAST_DUMP["t"] < 120:
+            print("  [dump skipped: identical screen within 120s]")
+            return
+        _LAST_DUMP["key"] = key
+        _LAST_DUMP["t"] = now
+    except Exception:
+        pass
     try:
         root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "debug_errors")
         os.makedirs(root, exist_ok=True)
@@ -176,7 +192,20 @@ def drive_step():
     for e in els:
         if e["id"] == "path_active_lesson":
             print("  active lesson cell"); tap(e["cx"], e["cy"]); return "start_active"
-    # popup buttons: prefer bottom primary buttons, but never auto-tap paid/irreversible ones
+    # 单元路径页/课程卡片上的启动按钮（如「开始复习 +5 经验」）不一定带 id，且常在中部 (cy≈430)
+    for e in els:
+        t = ev(e)
+        if e["type"] == "Button" and "开始" in t and ("经验" in t or "复习" in t) and not any(k in t for k in POPUP_DENY):
+            print("  start button:", t); tap(e["cx"], e["cy"]); return "start_text"
+    # popup buttons: prefer explicit dismiss/close buttons, then bottom primary buttons
+    close_c = [e for e in els if e["type"] == "Button" and ev(e) and any(k in ev(e).lower() for k in POPUP_CLOSE)
+               and not any(k in ev(e) for k in POPUP_DENY)]
+    if close_c:
+        # 非题目界面、又不是底部唯一弹窗时才优先关闭（避免把答题页的「跳过/关闭」误当弹窗关掉）
+        if find_check(els) is None and find_continue(els) is None:
+            e = max(close_c, key=lambda x: x["cy"])
+            print("  popup close tap:", ev(e), e["cx"], e["cy"])
+            tap(e["cx"], e["cy"]); return "popup_close:" + ev(e)
     cand = [e for e in els if e["type"] == "Button" and e["w"] > 200 and e["cy"] > 600 and ev(e)
             and not any(k in ev(e) for k in POPUP_DENY)]
     if cand:
@@ -196,6 +225,16 @@ def drive_step():
     for e in els:
         if e["type"] == "Button" and "打开宝箱" in ev(e):
             tap(e["cx"], e["cy"]); return "open_chest_node"
+    # 单元路径页：部分页面没有 path_active_lesson id，只有 Cell「第 N 级」
+    cells = [e for e in els if e["type"] == "Cell" and re.match(r"^第\s*\d+\s*级$", ev(e)) and e["cy"] > 200]
+    if cells:
+        e = cells[0]
+        print("  path cell:", ev(e)); tap(e["cx"], e["cy"]); return "path_cell"
+    # 非题目界面只有小「关闭」按钮（如 SUPER 付费墙刚弹出、内容还没加载）时点关闭，不报 unknown
+    if find_check(els) is None and find_continue(els) is None:
+        for e in els:
+            if e["type"] == "Button" and ev(e) == "关闭":
+                print("  close icon tap"); tap(e["cx"], e["cy"]); return "close_icon"
     print("NO HANDLER. Screen:")
     print(summary(src))
     return "unknown"
