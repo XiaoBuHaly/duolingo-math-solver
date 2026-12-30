@@ -30,13 +30,16 @@ def parse(els):
         return None
     N = int(m.group(1))
     btns = [e for e in els if e["type"] == "Button" and re.fullmatch(r"\d+", ev(e)) and e["w"] >= 70 and e["h"] >= 70]
-    grid = {(b["cx"], b["cy"]): int(ev(b)) for b in btns if b["cy"] < 500}
-    bank = [(int(ev(b)), b["cx"], b["cy"]) for b in btns if b["cy"] > 500]
     mat = [[None] * 3 for _ in range(3)]
-    for (x, y), v in grid.items():
-        r = min(range(3), key=lambda i: abs(YS[i] - y))
-        c = min(range(3), key=lambda i: abs(XS[i] - x))
-        mat[r][c] = v
+    for b in btns:
+        if b["cy"] >= 500:
+            continue
+        r = min(range(3), key=lambda i: abs(YS[i] - b["cy"]))
+        c = min(range(3), key=lambda i: abs(XS[i] - b["cx"]))
+        # 只接受真正落在 3×3 格心附近的数字，避免把页面上的其它数字按钮当成已知格
+        if abs(YS[r] - b["cy"]) <= 45 and abs(XS[c] - b["cx"]) <= 45 and mat[r][c] is None:
+            mat[r][c] = int(ev(b))
+    bank = [(int(ev(b)), b["cx"], b["cy"]) for b in btns if b["cy"] >= 500]
     return N, mat, bank
 
 def solve(N, mat, bank):
@@ -90,7 +93,9 @@ def play(verbose=True):
     if verbose:
         print("solution:", mm)
     for (r, c, v) in moves:
-        drag_to(v, XS[c], YS[r])
+        if not drag_to(v, XS[c], YS[r]):
+            print("  drag failed; refusing to submit incomplete board")
+            return None
         if verbose: print("  drag", v, "->", (r, c), flush=True)
     time.sleep(0.3)
     els2, src2 = read()

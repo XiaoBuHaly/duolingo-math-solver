@@ -27,6 +27,7 @@ python3 -m owlgebra.games.connect 85    # 连线凑数小游戏（runner 卡在�
 python3 -m owlgebra.games.mathcross     # 数学填字：解析→求解（只打印，不点）
 python3 -m owlgebra.games.magiccube     # 魔术方块：解析→求解→拖拽
 python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
+python3 -m unittest discover -s tests -v  # 离线回归测试（无需手机/iCTRL/网络）
 ```
 
 入口导航：
@@ -84,7 +85,7 @@ python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
 | 按规律找答案 | `solve_pattern` | 左右两列（x<196 / ≥196）各自 eval 成数列 → 等公差 → 候选 → 选项 expr_value==候选 |
 | 选择配对 | `solve_match` | 172×172 大按钮两列；`btext()` = label 或子 StaticText 拼接；左列 eval ↔ 右列数字 |
 | 选择所有匹配的选项 | `solve_selectall` | 顶部大数字（h≈56）；2×2 选项按钮求值 == 目标 → 全选 |
-| 填入对应的 N 的倍数 / fill in | `solve_fillseq` | 已知数字最后差值顺延（可负）→ 逐格键盘输入 →「下一步」 |
+| 填入对应的 N 的倍数 / fill in | `solve_fillseq` | 按整行位置标出已知数与空格，用标题给的 N 或已知数差求等差序列（支持空格在开头/中间/多个空格），再逐格输入 |
 | 完成这个等式 / Complete the equation | `solve_equation` | 方块 Button 60–90px 去重（round(cx/8),round(cy/8)）；**优先 k=3（5 格 = 3 数 + 2 运算符）**，再 k=2、4；数字/op 排列 eval == target |
 | 三题连答 | `solve_multi` | 每行 a+b=[TF]；按 field 行取 token 求值 → 逐格输入 |
 | 在空格中输入正确答案（竖式） | `solve_vertical` | 按 cy 分行（容差 60）→ 行内拼串、TF→`{bN}` → 过滤出数字行 → 加数行求和 == 结果行，枚举 0–9 |
@@ -96,6 +97,11 @@ python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
 - **`SETTLE_AFTER_CONTINUE = 0.35`**：点「继续」后等 0.35 s 再做下一步。太快（~0.3 s 内）点选项 / 拖数线滑块 / type 偶尔会丢（选项没选上、滑块不动、字没进框）→ 检查空点、poll 超时 unknown
 - 所有 tap/drag 都带 `settle:false`（快了 ~1.3 s/次）；`FAST=True` 在 owlgebra/base.py 顶部
 - `parse_expr` 的 heading 过滤：cy<160 且 h≥20 的 StaticText 不算算式 token
+
+### 认识时间（`owlgebra/topics/grade2/time/time_reading.py`）
+- 读钟 `_hub_hand_pts` 只取「从钟心向外延伸的指针蓝块」（连通块 `near/rmax ≤ 0.45`），**不要把外圈蓝色高亮数字（如蓝色「11」「12」）算进指针聚类**——否则 11:00 会读成 12:01
+- **拖针（标出以下时间）要处理时针联动**：时针会随分针转动（像真钟），`tgt_h = hh*30 + mm*0.5` 已含分钟偏移，但仍要「先调分 → 再调时 → 重新读屏核对两根针」最多 3 轮；判据 = 分针在目标 ±3°、时针 ±6°、且按两针读出时间 == 目标时间。**达不到返回 False（`one_step` 不点检查）**，绝不要带着误差提交
+- 「过了多少小时/分钟」同时识别中英文单位（How many hours/minutes），避免英文题把小时差当成分钟数
 
 ## 数学小游戏（底栏 tab_mathPuzzles）——独立于「学习主题」的一栏
 
@@ -113,12 +119,9 @@ python3 -m owlgebra.games.moneymaker    # 赚钱达人：整局自动玩
 - 每轮迭代 ~1.2–1.6 s；90 s 能连 ~29 条
 
 ### 数学填字（owlgebra/games/mathcross.py）
-- **钟表题（`time_reading.py`，grade2/time）**：读钟 `_hub_hand_pts` 只取「从钟心向外延伸的指针蓝块」（连通块 `near/rmax ≤ 0.45`），**不要把外圈蓝色高亮数字（如蓝色「11」「12」）算进指针聚类**——否则 11:00 会读成 12:01
-- **拖针（标出以下时间）要处理时针联动**：时针会随分针转动（像真钟），`tgt_h = hh*30 + mm*0.5` 已含分钟偏移，但仍要「先调分 → 再调时 → 重新读屏核对两根针」最多 3 轮；判据 = 分针在目标 ±3°、时针 ±6°、且按两针读出时间 == 目标时间。**达不到返回 False（`one_step` 不点检查）**，绝不要带着误差提交
-
 - TextField 网格（约 40×40/格）；横/竖**连续**格 = 算式（横向左→右、纵向从上→下）；数字键盘 + 「检查」(72,797)；**这题的「检查」不认 `type` 填的格子**，所以 `mathcross.fill` 调 `fill_fields(..., use_type=False, auto_focus=False, verify=False)` 用屏幕键盘逐格点
 - 解析：`(cx,cy)` → 网格；`find_runs` 找连续段（步长 ~40）→ `pattern_of` 生成 `{cx,cy}` 占位模式（如 `9-{277,219}=5`）
-- 求解：反复找「只剩 1 个未知数」的等式 → 枚举 0–99 使左右相等（Fraction 算 ×÷）；`fill()` 逐格 tap+数字 → 点检查
+- 求解：带回溯的约束求解——只差 1 个未知数的等式枚举候选，每次赋值后校验所有已填满的等式，冲突就回退换候选（不再采用与别的等式冲突的首个局部解）；`fill()` 逐格 tap+数字 → 点检查
 
 ### 赚钱达人（owlgebra/games/moneymaker.py）
 - 59 s 倒计时；每轮两张选项卡（172×172），顶部钞票 = 当前金额（**图，树里没有**）

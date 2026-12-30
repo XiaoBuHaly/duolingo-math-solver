@@ -24,6 +24,12 @@ POPUP_CLOSE = ("关闭", "close", "放弃", "以后再说", "暂不", "取消")
 _LAST_DUMP = {"key": None, "t": 0}
 
 
+def _is_denied(text):
+    """付费/不可逆按钮匹配不区分大小写（如 SUPER / Super）。"""
+    tl = (text or "").lower()
+    return any(k.lower() in tl for k in POPUP_DENY)
+
+
 def _looks_wrong(t):
     tl = t.lower()
     # 题干里常见的 "choose/select the correct answer" 是中性文案，不是答错
@@ -195,11 +201,11 @@ def drive_step():
     # 单元路径页/课程卡片上的启动按钮（如「开始复习 +5 经验」）不一定带 id，且常在中部 (cy≈430)
     for e in els:
         t = ev(e)
-        if e["type"] == "Button" and "开始" in t and ("经验" in t or "复习" in t) and not any(k in t for k in POPUP_DENY):
+        if e["type"] == "Button" and "开始" in t and ("经验" in t or "复习" in t) and not _is_denied(t):
             print("  start button:", t); tap(e["cx"], e["cy"]); return "start_text"
     # popup buttons: prefer explicit dismiss/close buttons, then bottom primary buttons
     close_c = [e for e in els if e["type"] == "Button" and ev(e) and any(k in ev(e).lower() for k in POPUP_CLOSE)
-               and not any(k in ev(e) for k in POPUP_DENY)]
+               and not _is_denied(ev(e))]
     if close_c:
         # 非题目界面、又不是底部唯一弹窗时才优先关闭（避免把答题页的「跳过/关闭」误当弹窗关掉）
         if find_check(els) is None and find_continue(els) is None:
@@ -207,13 +213,13 @@ def drive_step():
             print("  popup close tap:", ev(e), e["cx"], e["cy"])
             tap(e["cx"], e["cy"]); return "popup_close:" + ev(e)
     cand = [e for e in els if e["type"] == "Button" and e["w"] > 200 and e["cy"] > 600 and ev(e)
-            and not any(k in ev(e) for k in POPUP_DENY)]
+            and not _is_denied(ev(e))]
     if cand:
         e = max(cand, key=lambda x: x["cy"])
         print("  popup tap:", ev(e), e["cx"], e["cy"])
         tap(e["cx"], e["cy"]); return "popup:" + ev(e)
     denied = [ev(e) for e in els if e["type"] == "Button" and e["w"] > 200 and e["cy"] > 600 and ev(e)
-              and any(k in ev(e) for k in POPUP_DENY)]
+              and _is_denied(ev(e))]
     if denied:
         print("  popup only has denied buttons; refusing to tap:", denied)
         print(summary(src))

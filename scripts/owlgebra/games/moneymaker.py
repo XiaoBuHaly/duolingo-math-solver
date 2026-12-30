@@ -63,13 +63,34 @@ def options(els):
 
 def outcome(txts, money):
     """Money after applying an option. None if the option text is unknown."""
-    ts = [t.replace(" ", "") for t in txts]
+    ts = [t.replace(" ", "").replace("−", "-").replace("＋", "+").replace("／", "/") for t in txts]
     val = money
     i = 0
     while i < len(ts):
         t = ts[i]
-        if t == "×" and i + 2 < len(ts) and re.fullmatch(r"\d+", ts[i + 1]) and re.fullmatch(r"\d+", ts[i + 2]):
-            val = val * float(ts[i + 1]) / float(ts[i + 2]); i += 3; continue
+        if t == "×" and i + 2 < len(ts) and re.fullmatch(r"\d+", ts[i + 1]):
+            if ts[i + 2] == "/" and i + 3 < len(ts) and re.fullmatch(r"\d+", ts[i + 3]):
+                den = float(ts[i + 3])
+                if den == 0:
+                    return None
+                val = val * float(ts[i + 1]) / den
+                i += 4
+                continue
+            if re.fullmatch(r"\d+", ts[i + 2]):
+                den = float(ts[i + 2])
+                if den == 0:
+                    return None
+                val = val * float(ts[i + 1]) / den
+                i += 3
+                continue
+        m = re.match(r"^×(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)$", t)
+        if m:
+            den = float(m.group(2))
+            if den == 0:
+                return None
+            val = val * float(m.group(1)) / den
+            i += 1
+            continue
         m = re.match(r"^([+-]?)\$([\d,.]+)$", t)
         if m:
             v = float(m.group(2).replace(",", ""))
@@ -104,10 +125,11 @@ def play(max_rounds=80, verbose=True):
         if any(o is None for o in outs):
             print("UNKNOWN OPTION:", [ts for _, ts in opts], "money", money)
             return money
-        pick = 0 if outs[0] >= outs[1] else 1
+        pick = max(range(len(outs)), key=lambda i: outs[i])
         if verbose:
-            print("money %.2f | %s -> %.2f | %s -> %.2f => pick %s"
-                  % (money, opts[0][1], outs[0], opts[1][1], outs[1], opts[pick][1]), flush=True)
+            print("money %.2f | %s => pick %s"
+                  % (money, " | ".join("%s -> %.2f" % (opts[i][1], outs[i]) for i in range(len(opts))),
+                     opts[pick][1]), flush=True)
         call("tap", {"x": opts[pick][0]["cx"], "y": opts[pick][0]["cy"], "settle": False})
         money = outs[pick]
         rounds += 1

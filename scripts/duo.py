@@ -40,6 +40,9 @@ def call(method, params=None, timeout=60):
     if params is not None:
         cmd.append(json.dumps(params, ensure_ascii=False))
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    if out.returncode != 0:
+        raise RuntimeError("ictrl CLI %s failed (exit %s): %s" %
+                           (method, out.returncode, (out.stderr or out.stdout).strip()[:300]))
     txt = out.stdout.strip()
     try:
         d = json.loads(txt)
@@ -56,6 +59,12 @@ def page_source(visible=True, max_children=200):
     return r
 
 ELEM_RE = re.compile(r"^\s*(?P<type>[A-Za-z]+)(?:,\s*label:\s*'(?P<label>(?:[^'\\]|\\.)*)')?(?:,\s*value:\s*'(?P<value>(?:[^'\\]|\\.)*)')?(?:,\s*id:\s*'(?P<id>(?:[^'\\]|\\.)*)')?,\s*\{\{(?P<x>-?\d+),\s*(?P<y>-?\d+)\},\s*\{(?P<w>\d+),\s*(?P<h>\d+)\}\}\s*$")
+_ESC_RE = re.compile(r"\\(['\"\\])")
+
+
+def _unescape(s):
+    return _ESC_RE.sub(r"\1", s) if s else ""
+
 
 def parse(src):
     out = []
@@ -65,9 +74,9 @@ def parse(src):
             g = m.groupdict()
             out.append({
                 "type": g["type"],
-                "label": g["label"] or "",
-                "value": g["value"] or "",
-                "id": g["id"] or "",
+                "label": _unescape(g["label"]),
+                "value": _unescape(g["value"]),
+                "id": _unescape(g["id"]),
                 "x": int(g["x"]), "y": int(g["y"]),
                 "w": int(g["w"]), "h": int(g["h"]),
                 "cx": int(g["x"]) + int(g["w"]) // 2,

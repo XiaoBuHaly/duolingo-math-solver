@@ -101,7 +101,7 @@ def _put_value(sv, cur, use_type, km, force_clear=False):
 def _cur_value_after(els_after, field):
     cand = [e for e in els_after if e["type"] == "TextField"
             and abs(e["cx"] - field["cx"]) < 12 and abs(e["cy"] - field["cy"]) < 12]
-    return (cand[0].get("value") or "") if cand else ""
+    return (cand[0].get("value") or "") if cand else None
 
 
 def fill_fields(els, fields, vals, use_type=None, auto_focus=None, verify=None, keymap=None):
@@ -125,8 +125,9 @@ def fill_fields(els, fields, vals, use_type=None, auto_focus=None, verify=None, 
     km = keymap if keymap is not None else _keypad_map(els)
     fields = list(fields)
     vals = list(vals)
-    n_f = min(len(fields), len(vals))
-    fields, vals = fields[:n_f], vals[:n_f]
+    if len(fields) != len(vals):
+        print("  fields/vals length mismatch:", len(fields), len(vals))
+        return False
     jobs = []          # 实际动过的格子 (field, sv, used_auto)
     for i, (f, v) in enumerate(zip(fields, vals)):
         sv = str(v)
@@ -140,24 +141,33 @@ def fill_fields(els, fields, vals, use_type=None, auto_focus=None, verify=None, 
             return False
         jobs.append((f, sv, auto))
     if verify and jobs:
-        # 一次读屏核对全部写过的格子；不一致的重新点框、清空重填一次
+        # 一次读屏核对全部写过的格子；缺失/不一致的只重试一次，且重试后必须再读到正确值。
         els2, _ = read()
+        if any(_field_value_ok(els2, f, sv) is None for f, sv, _auto in jobs):
+            els2, _ = read()          # 过渡帧可能暂时读不到输入框，再给一次机会
+        retry = []
         for f, sv, _auto in jobs:
             ok = _field_value_ok(els2, f, sv)
-            if ok is False:
-                print("  field value mismatch, tap & retype:", sv)
+            if ok is True:
+                continue
+            if ok is None:
+                print("  field not found in readback; refusing to submit unverified input")
+                return False
+            print("  field value mismatch, tap & retype:", sv)
+            retry.append((f, sv))
+        if retry:
+            for f, sv in retry:
                 tap(f["cx"], f["cy"])
-                if use_type and type_text(sv, clear=True) is not None:
-                    continue
-                # 不能用 type 时：只有在确定框是空的（或刚清空）的前提下才用屏幕键盘重填
                 cur_after = _cur_value_after(els2, f)
-                if cur_after or cur_after is None:
+                if cur_after is None:
                     return False
-                for ch in sv:
-                    k = _key_for(ch, km)
-                    if k is None:
-                        return False
-                    tap(k["cx"], k["cy"])
+                if not _put_value(sv, cur_after, use_type, km, force_clear=bool(cur_after)):
+                    return False
+            els3, _ = read()
+            for f, sv in retry:
+                if _field_value_ok(els3, f, sv) is not True:
+                    print("  field still incorrect after retry:", sv)
+                    return False
     return True
 
 

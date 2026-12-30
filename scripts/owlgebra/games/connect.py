@@ -185,6 +185,10 @@ def main(max_secs=95, allow_diag=False):
             print("   -> no score change; blacklist", sig(path), flush=True)
         elif sc2 is not None and score is not None and sc2 > score:
             bad.clear()
+        else:
+            # 分数读不到时无法确认路径是否生效；先拉黑，避免反复拖同一条路径直到超时
+            bad.add(sig(path))
+            print("   -> score unavailable; blacklist", sig(path), flush=True)
 
 if __name__ == "__main__":
     a = sys.argv[1] if len(sys.argv) > 1 else "95"

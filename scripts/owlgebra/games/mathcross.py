@@ -71,30 +71,58 @@ def render(pat, assign):
         pat = pat.replace("{%d,%d}" % k, v)
     return pat
 
+def _placeholders(pat, assign):
+    return re.findall(r"\{\d+,\d+\}", render(pat, assign))
+
+
+def _equation_ok(pat, assign):
+    """True/False for a fully assigned equation, None if it still has blanks / no '='."""
+    s = render(pat, assign)
+    if re.search(r"\{\d+,\d+\}", s) or "=" not in s:
+        return None
+    lhs, rhs = s.split("=", 1)
+    l = calc(lhs); r = calc(rhs)
+    return l is not None and r is not None and l == r
+
+
 def solve(runs, grid):
-    pats = [(typ, run, pattern_of(run, grid)) for typ, run in runs]
+    """求一组自洽的填空。用带回溯的约束求解：一个等式只差一个未知数时枚举候选，
+    但每次赋值后都会校验所有已填满的等式，冲突则回退尝试下一个候选（避免第一个局部解
+    与别的等式冲突时仍被采用）。"""
+    pats = [pattern_of(run, grid) for _typ, run in runs]
     assign = {}
-    changed = True
-    while changed:
-        changed = False
-        for typ, run, pat0 in pats:
-            pat = render(pat0, assign)
-            opens = re.findall(r"\{\d+,\d+\}", pat)
+
+    def search(cur):
+        # 已填满的等式必须全部成立
+        for pat in pats:
+            ok = _equation_ok(pat, cur)
+            if ok is False:
+                return None
+        # 找一个「只剩 1 个未知数」的等式，逐个候选尝试；每次递归都会校验所有已填满等式
+        for pat in pats:
+            if "=" not in pat:
+                continue
+            opens = _placeholders(pat, cur)
             if len(opens) != 1:
                 continue
             key = tuple(int(x) for x in opens[0][1:-1].split(","))
-            if key in assign:
-                continue
             for cand in range(0, 1000):
-                s = pat.replace(opens[0], str(cand))
-                if "=" not in s:
+                nxt = dict(cur)
+                nxt[key] = str(cand)
+                if _equation_ok(pat, nxt) is not True:
                     continue
-                lhs, rhs = s.split("=", 1)
-                l = calc(lhs); r = calc(rhs)
-                if l is not None and r is not None and l == r:
-                    assign[key] = str(cand)
-                    changed = True
-                    break
+                res = search(nxt)
+                if res is not None:
+                    return res
+            return None
+        # 没有单未知等式可取；只有所有出现的占位都已有值时才算解出
+        for pat in pats:
+            if _placeholders(pat, cur):
+                return None
+        return cur
+
+    solved = search(assign)
+    assign = solved or {}
     unknown = set()
     for typ, run in runs:
         for k in run:

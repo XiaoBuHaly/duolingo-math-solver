@@ -14,7 +14,7 @@ def parse_time_text(s):
     if not m:
         return None
     h, mi = int(m.group(1)), int(m.group(2))
-    if mi >= 60 or h > 24:
+    if mi >= 60 or h > 24 or (h == 24 and mi):
         return None
     return (h % 12) * 60 + mi
 
@@ -75,8 +75,12 @@ import math
 import os
 import tempfile
 
-import numpy as np
-from PIL import Image
+try:
+    import numpy as np
+    from PIL import Image
+except ImportError:          # 纯文本解析/路由的离线测试不需要图像依赖
+    np = None
+    Image = None
 
 from ....registry import register
 
@@ -123,7 +127,10 @@ def parse_cn_time(s):
             return (total // 60 or 12, total % 60)
     m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", s)
     if m:
-        return int(m.group(1)), int(m.group(2))
+        hh, mm = int(m.group(1)), int(m.group(2))
+        if mm >= 60 or hh > 24 or (hh == 24 and mm):
+            return None
+        return hh % 12, mm
     m = re.match(r"^(.*?)点(.*)$", s)
     if not m:
         return None
@@ -149,10 +156,19 @@ def parse_cn_time(s):
         return None
     if mm is None:
         return None
+    if mm >= 60:
+        hh += mm // 60
+        mm %= 60
     return hh % 12, mm
 
 
+def _require_imaging():
+    if np is None or Image is None:
+        raise RuntimeError("numpy and Pillow are required for clock image recognition")
+
+
 def _shot_clock():
+    _require_imaging()
     d = call("screenshot", {"scale": 1})
     r = d.get("result", {})
     data = r.get("data") or r.get("image")
@@ -163,6 +179,7 @@ def _shot_clock():
 
 def _clock_state(path):
     """读钟面 → (cx, cy, hour_deg, minute_deg)；读不出 None。"""
+    _require_imaging()
     a = np.asarray(Image.open(path).convert("RGB")).astype(int)
     comps = _blue_comps(a, 150, 700)
     disks = _disks(comps)
@@ -192,6 +209,7 @@ def _drag_hand(cx, cy, r, from_deg, to_deg, n=10, duration=0.9):
 
 def _hand_tip(shot_path, cx, cy, deg, tol=8):
     """在钟面截图里找该角度（±tol°）方向上最远的蓝色像素 → (r, x, y) 或 None。用指尖抓更准。"""
+    _require_imaging()
     a = np.asarray(Image.open(shot_path).convert("RGB")).astype(int)
     m = (a[:, :, 2] > 150) & (a[:, :, 2] - a[:, :, 0] > 60)
     H, W = m.shape
@@ -329,6 +347,7 @@ def solve_set_clock(els, h=None):
 
 # ---------------- 「过了多少小时？」：两个钟（开始/结束）读数求差 ----------------
 def _blue_comps(a, y0, y1):
+    _require_imaging()
     from collections import deque
     m = (a[:, :, 2] > 150) & (a[:, :, 2] - a[:, :, 0] > 60)
     mm = np.zeros_like(m)
@@ -421,16 +440,23 @@ def solve_elapsed(els, h=None):
     d = (m1 - m0) % (12 * 60)
     print("  clocks: %d -> %s, %d -> %s  diff=%d min" %
           (m0, "%02d:%02d" % (m0 // 60, m0 % 60), m1, "%02d:%02d" % (m1 // 60, m1 % 60), d))
-    if "小时" in hh:
-        val = d / 60.0
-        if abs(val - round(val)) < 1e-6:
-            val = int(round(val))
-        else:
-            val = ("%g" % round(val, 2))
-    else:
-        val = d if "分钟" in hh else (d // 60 if d % 60 == 0 else d)
+    val = elapsed_answer(d, hh)
     print("  elapsed answer:", val)
     return _answers(els, val)
+
+
+def elapsed_answer(d, heading):
+    """把两钟差值换算成题干要求的单位（中英文均支持）。"""
+    h = heading or ""
+    low = h.lower()
+    if "小时" in h or "hour" in low:
+        val = d / 60.0
+        if abs(val - round(val)) < 1e-6:
+            return int(round(val))
+        return "%g" % round(val, 2)
+    if "分钟" in h or "minute" in low:
+        return d
+    return d // 60 if d % 60 == 0 else d
 
 
 # ---------------- 「选择匹配的选项」：屏幕上一个大钟 → 选对应时间的选项卡 ----------------

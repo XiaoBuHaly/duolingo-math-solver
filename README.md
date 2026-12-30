@@ -34,6 +34,8 @@ README.md
 references/
   OPTIMIZATION_BRIEF.md         耗时档案 / 各题型流程 / 优化候选
   MATH_GAMES_NOTES.md           数学小游戏玩法笔记
+tests/
+  test_offline.py               离线回归测试（假元素/假设备响应，无需手机与网络）
 scripts/
   duo.py                        call()（FastRPC 优先 / CLI 回退）+ page_source + parse
   fastrpc.py                    常驻 HMAC-SHA256 envelope RPC 客户端（读 ~/.ictrl/token.json）
@@ -71,6 +73,13 @@ python3 -m owlgebra.games.connect 85     # 连线凑数大作战（90 秒一局�
 python3 -m owlgebra.games.mathcross      # 数学填字（解析→求解）
 python3 -m owlgebra.games.moneymaker     # 赚钱达人（整局）
 python3 -m owlgebra.games.magiccube      # 魔术方块（解析→求解→拖拽）
+```
+
+离线回归测试（不需要 iPhone、iCTRL 或网络；用假元素/假设备响应覆盖表达式解析、填空校验、
+安全弹窗拦截、钟表文本、填数序列、数学填字/魔术方块/赚钱达人的纯逻辑）：
+
+```bash
+python3 -m unittest discover -s tests -v
 ```
 
 ## 前置条件

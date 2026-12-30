@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """算术 · 输入正确答案（数字键盘） (solve_input_answer / solve_keypad)。"""
-import re
 
 from ...base import *
 from ...helpers import *
@@ -36,7 +35,7 @@ def solve_keypad(els, h=None):
         return fill_fields(els, tfs[:1], [val])
     if USE_TYPE and type_text(val) is not None:
         return True
-    digits = [e for e in els if e["type"] == "Button" and re.fullmatch(r"[0-9]", ev(e)) and e["cy"] > 560]
+    digits = [e for e in els if e["type"] == "Button" and ev(e) in "0123456789:：.-−－" and e["cy"] > 560]
     keymap = {ev(e): e for e in digits}
     for ch in str(val):
         if ch not in keymap:

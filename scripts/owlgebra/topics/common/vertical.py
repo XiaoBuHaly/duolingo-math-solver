@@ -46,20 +46,22 @@ def solve_vertical(els, h=None):
     has_minus = any(rs.startswith(("\u2212", "-")) for rs in nrows[1:])
     op = "sub" if has_minus else "add"
 
-    def val(rs, digs):
-        t = rs
-        if t[0] in "\u2212-+":
+    def val(rs, digs, keep_sign=False):
+        neg = keep_sign and rs.startswith(("\u2212", "-"))
+        t = rs[1:] if neg else rs
+        if t.startswith(("\u2212", "-", "+")):
             t = t[1:]
         for i, d in enumerate(digs):
             t = t.replace("{b%d}" % i, str(d))
         if not t.isdigit():
             return None
-        return int(t)
+        n = int(t)
+        return -n if neg else n
 
     import itertools
     for digs in itertools.product(range(10), repeat=len(fields)):
         vs = [val(a, digs) for a in addends]
-        vr = val(result, digs)
+        vr = val(result, digs, keep_sign=True)
         if None in vs or vr is None:
             continue
         acc = vs[0]
