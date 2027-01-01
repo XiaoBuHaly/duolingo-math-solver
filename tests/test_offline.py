@@ -421,7 +421,7 @@ class StateSafetyTest(unittest.TestCase):
             tap.assert_not_called()
 
     def test_whitelisted_dismiss_buttons_still_work(self):
-        for label in ("别提醒了", "下次再说", "稍后", "知道了", "打开宝箱"):
+        for label in ("别提醒了", "下次再说", "稍后", "知道了", "打开宝箱", "我可以"):
             els = [el("Button", label, x=40, y=650, w=310, h=70)]
             st, tap = self.run_drive(els)
             self.assertEqual(st, "popup:" + label)
@@ -613,6 +613,65 @@ class ClockModuleSplitTest(unittest.TestCase):
         self.assertAlmostEqual(comps[0]["cx"], 9.5, places=3)
         self.assertAlmostEqual(comps[0]["cy"], 9.5, places=3)
         self.assertAlmostEqual(comps[0]["fill"], 1.0, places=3)
+
+
+class OneStepFreshCheckTest(unittest.TestCase):
+    def test_check_tap_uses_fresh_coords_after_typing(self):
+        els = [el("TextField", "", x=16, y=400, w=361, h=40),
+               el("Button", "检查", x=16, y=740, w=361, h=48, eid="challenge_check_button")]
+        moved = [el("TextField", "", x=16, y=400, w=361, h=40),
+                 el("Button", "检查", x=16, y=700, w=361, h=48, eid="challenge_check_button")]
+        banner = [el("Button", "继续", x=16, y=750, w=361, h=48, eid="grading_banner_continue")]
+        taps = []
+        with patch.object(state, "read", side_effect=[(moved, ""), (banner, "")]), \
+                patch.object(state, "tap", side_effect=lambda x, y, **k: taps.append((x, y))), \
+                patch.object(state.time, "sleep"), \
+                patch.object(state.registry, "solve_current", return_value=True):
+            st = quiet(state.one_step, els, "")
+        self.assertEqual(st, "graded")
+        self.assertIn((196, 724), taps)          # 重读后的新检查按钮中心 (y=700+24)
+        self.assertNotIn((196, 764), taps)       # 旧的过期坐标 (y=740+24)
+
+
+class DragHitTest(unittest.TestCase):
+    def test_drag_warns_on_miss_and_strict_raises(self):
+        fake = {"result": {"message": "dragged", "hit": False, "hit_warning": "no element at start"}}
+        buf = io.StringIO()
+        with patch.object(base, "call", return_value=fake), redirect_stdout(buf):
+            r = base.drag([{"x": 1, "y": 2}, {"x": 3, "y": 4}])
+        self.assertIs(r.get("hit"), False)
+        self.assertIn("[drag miss?]", buf.getvalue())
+        with patch.object(base, "call", return_value=fake), redirect_stdout(io.StringIO()):
+            with self.assertRaises(base.TapMissed):
+                base.drag([{"x": 1, "y": 2}], strict=True)
+
+
+class MathcrossFingerprintTest(unittest.TestCase):
+    def _drive(self, els):
+        with patch.object(state, "read", return_value=(els, "")), \
+                patch.object(state, "_recognizable", return_value=True), \
+                patch("owlgebra.games.mathcross.play", return_value=True) as play, \
+                patch.object(state, "tap") as tap, patch.object(state.time, "sleep"):
+            old = state.LAST_BUNDLE.get("b"); state.LAST_BUNDLE["b"] = None
+            try:
+                st = quiet(state.drive_step)
+            finally:
+                state.LAST_BUNDLE["b"] = old
+        return st, play, tap
+
+    def test_grid_dispatches_to_mathcross(self):
+        grid = [el("TextField", "", x=40 + 40 * c, y=200 + 40 * r, w=36, h=36) for r in range(3) for c in range(3)]
+        els = [el("StaticText", "在空格中输入正确答案", x=16, y=120, w=361, h=24)] + grid
+        st, play, _ = self._drive(els)
+        self.assertEqual(st, "mathcross")
+        play.assert_called_once()
+
+    def test_few_fields_are_not_a_mathcross_grid(self):
+        els = [el("StaticText", "在空格中输入正确答案", x=16, y=120, w=361, h=24),
+               el("TextField", "", x=16, y=400, w=361, h=40)]
+        st, play, _ = self._drive(els)
+        self.assertNotEqual(st, "mathcross")
+        play.assert_not_called()
 
 
 if __name__ == "__main__":

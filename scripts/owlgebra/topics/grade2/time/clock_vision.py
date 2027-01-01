@@ -12,7 +12,7 @@ import os
 import tempfile
 import time
 
-from ....base import call
+from ....base import call, drag as _drag
 
 try:
     import numpy as np
@@ -66,7 +66,7 @@ def _drag_hand(cx, cy, r, from_deg, to_deg, n=10, duration=0.9):
     for i in range(n + 1):
         x, y = _pt(cx, cy, r, from_deg + d * i / n)
         pts.append({"x": x, "y": y})
-    call("drag", {"points": pts, "duration": duration, "settle": False})
+    _drag(pts, duration)
     time.sleep(0.35)
 
 
@@ -105,7 +105,7 @@ def _drag_hand_tip(cx, cy, tip, from_deg, to_deg, n=12, duration=0.9):
     for i in range(1, n + 1):
         x, y = _pt(cx, cy, r, from_deg + d * i / n)
         pts.append({"x": x, "y": y})
-    call("drag", {"points": pts, "duration": duration, "settle": False})
+    _drag(pts, duration)
     time.sleep(0.35)
 
 

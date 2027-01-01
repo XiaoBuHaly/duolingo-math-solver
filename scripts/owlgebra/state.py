@@ -25,7 +25,7 @@ POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花�
               "subscribe", "purchase", "buy", "trial", "unlock", "renew", "upgrade", "invite", "share", "remind")
 # 底部大按钮「默认不点」：只有文案命中这些明确安全的词才会去点（白名单，防英文付费页等新文案）
 POPUP_ALLOW = ("继续", "关闭", "稍后", "下次再说", "以后再说", "暂不", "取消", "放弃", "领取", "知道了", "好的",
-               "别提醒了", "打开宝箱", "continue", "close", "later", "not now", "got it", "okay", "ok", "claim",
+               "别提醒了", "打开宝箱", "我可以", "continue", "close", "later", "not now", "got it", "okay", "ok", "claim",
                "dismiss", "skip", "no thanks")
 # 弹窗关闭/放弃类按钮（「放弃我的折扣」「关闭」等）——优先于普通弹窗按钮，避免点到付费 CTA
 POPUP_CLOSE = ("关闭", "close", "放弃", "以后再说", "暂不", "取消")
@@ -103,6 +103,16 @@ def dump_error(tag, els, src, extra=""):
         print("  [dump failed]", repr(ex))
 
 
+def _looks_like_mathcross_grid(els):
+    """数学填字棋盘指纹：≥8 个 TextField 且横向/纵向各 ≥3 行/列（区别于竖式题的少量空格）。"""
+    fs = [e for e in els if e["type"] == "TextField"]
+    if len(fs) < 8:
+        return False
+    xs = {round(f["cx"] / 15.0) for f in fs}
+    ys = {round(f["cy"] / 15.0) for f in fs}
+    return len(xs) >= 3 and len(ys) >= 3
+
+
 def one_step(els=None, src=None):
     """Fast path: read state -> solve -> tap check -> poll for grade/next."""
     if els is None:
@@ -132,6 +142,12 @@ def one_step(els=None, src=None):
     if r is False:
         dump_error("failed", els, src)
         return "failed"
+    if any(e["type"] == "TextField" for e in els):
+        # 填空类 handler 会聚焦/打字，键盘/布局可能变化：点「检查」前重读一次拿最新坐标
+        els_chk, _ = read()
+        chk_new = find_check(els_chk)
+        if chk_new is not None:
+            chk = chk_new
     print("TAP check")
     tap(chk["cx"], chk["cy"])
     # poll for graded banner or next question
@@ -213,8 +229,9 @@ def drive_step():
         return one_step(els, src)
     if chk is not None and ev(chk) == "继续":
         tap(chk["cx"], chk["cy"]); time.sleep(SETTLE_AFTER_CONTINUE); return "continue(generic)"
-    # 数学填字（小游戏 / 路径上的「游戏：数学填字」节点）：没有 challenge_check_button，检查是左下角普通按钮
-    if chk is None and "在空格中输入正确答案" in heading(els):
+    # 数学填字（小游戏 / 路径上的「游戏：数学填字」节点）：没有 challenge_check_button，检查是左下角普通按钮。
+    # heading「在空格中输入正确答案」竖式题也用，所以还要形状指纹：≥8 个 TextField 且横纵各 ≥3 列/行
+    if chk is None and "在空格中输入正确答案" in heading(els) and _looks_like_mathcross_grid(els):
         from .games import mathcross
         if mathcross.play(els):
             return "mathcross"

@@ -193,12 +193,18 @@ def tap(x, y, quiet=True, strict=False):
     return r
 
 
-def drag(points, duration=1.2):
+def drag(points, duration=1.2, strict=False):
+    """拖拽。和 tap 一样检查结果的 hit / hit_warning（失败时打 [drag miss?] 日志，strict 抛 TapMissed）。"""
     params = {"points": points, "duration": duration}
     if FAST:
         params["settle"] = False
     d = call("drag", params)
-    return d.get("result", d)
+    r = d.get("result", d)
+    if isinstance(r, dict) and (r.get("hit") is False or r.get("hit_warning")):
+        print("  [drag miss?] %s hit=%r hit_warning=%r" % (str(points[:1])[:60], r.get("hit"), r.get("hit_warning")))
+        if strict:
+            raise TapMissed((points, r.get("hit"), r.get("hit_warning")))
+    return r
 
 
 def read():
