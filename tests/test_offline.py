@@ -421,7 +421,7 @@ class StateSafetyTest(unittest.TestCase):
             tap.assert_not_called()
 
     def test_whitelisted_dismiss_buttons_still_work(self):
-        for label in ("别提醒了", "下次再说", "稍后", "知道了"):
+        for label in ("别提醒了", "下次再说", "稍后", "知道了", "打开宝箱"):
             els = [el("Button", label, x=40, y=650, w=310, h=70)]
             st, tap = self.run_drive(els)
             self.assertEqual(st, "popup:" + label)
@@ -484,6 +484,102 @@ class RunnerRecoverTest(unittest.TestCase):
         self.assertNotIn(OSError, runner.RECOVER_ERRORS)
         self.assertIn(TimeoutError, runner.RECOVER_ERRORS)
         self.assertIn(ConnectionError, runner.RECOVER_ERRORS)
+
+
+class RegistryRoutingTest(unittest.TestCase):
+    def _with_registry(self, entries, heading_text):
+        from owlgebra import registry
+        saved = list(registry._REGISTRY)
+        saved_seq = registry._SEQ[0]
+        try:
+            registry._REGISTRY.clear(); registry._SEQ[0] = 0
+            calls = []
+            for kw, prio, name in entries:
+                def make(name=name):
+                    def fn(els, h=None):
+                        calls.append(name); return name
+                    return fn
+                registry.register(kw, priority=prio)(make())
+            els = [el("StaticText", heading_text, x=16, y=120, w=361, h=24)]
+            r = quiet(registry.solve_current, els, "")
+            return r, calls
+        finally:
+            registry._REGISTRY[:] = saved
+            registry._SEQ[0] = saved_seq
+
+    def test_longer_keyword_wins_within_same_priority(self):
+        r, calls = self._with_registry([("how many hours", 10, "elapsed"),
+                                        ("how many hours is", 10, "hour_timeline")],
+                                       "How many hours is the clock showing?")
+        self.assertEqual(r, "hour_timeline")
+        self.assertEqual(calls, ["hour_timeline"])
+
+    def test_priority_still_dominates_keyword_length(self):
+        r, calls = self._with_registry([("short", 10, "high_prio"),
+                                        ("a much longer keyword", 0, "low_prio")],
+                                       "short a much longer keyword")
+        self.assertEqual(r, "high_prio")
+
+
+class MultiEqualsTest(unittest.TestCase):
+    def test_chain_equation(self):
+        from owlgebra.games.mathcross import _equation_ok
+        self.assertTrue(_equation_ok("2+3=5=5", {}))
+        self.assertFalse(_equation_ok("2+3=5=6", {}))
+        self.assertTrue(_equation_ok("2+3=5", {}))
+        self.assertIsNone(_equation_ok("2+{1,2}=5", {}))
+
+
+class MoneyTextTest(unittest.TestCase):
+    def test_parse_money_text(self):
+        from owlgebra.games.moneymaker import parse_money_text
+        self.assertEqual(parse_money_text("$0"), 0.0)
+        self.assertEqual(parse_money_text("$O"), 0.0)
+        self.assertEqual(parse_money_text("$508.50"), 508.5)
+        self.assertEqual(parse_money_text("$1,234.56"), 1234.56)
+        self.assertIsNone(parse_money_text("nothing here"))
+
+
+class GamesDispatchTest(unittest.TestCase):
+    def _drive(self, els, target):
+        with patch.object(state, "read", return_value=(els, "")), \
+                patch.object(state, "_recognizable", return_value=True), \
+                patch(target) as play, \
+                patch.object(state.time, "sleep"), \
+                patch.object(state, "tap"):
+            old = state.LAST_BUNDLE.get("b"); state.LAST_BUNDLE["b"] = None
+            try:
+                st = quiet(state.drive_step)
+            finally:
+                state.LAST_BUNDLE["b"] = old
+        return st, play
+
+    def test_moneymaker_screen_dispatches(self):
+        els = [el("StaticText", "选择最有利的选项", x=16, y=120, w=361, h=24)]
+        st, play = self._drive(els, "owlgebra.games.moneymaker.play")
+        self.assertEqual(st, "moneymaker")
+        play.assert_called_once()
+
+    def test_magiccube_screen_dispatches_before_one_step(self):
+        els = [el("StaticText", "把数字拖入框中，让每行、每列及对角线相加都等于 15", x=16, y=120, w=361, h=24),
+               el("Button", "检查", x=16, y=740, w=361, h=48, eid="challenge_check_button")]
+        st, play = self._drive(els, "owlgebra.games.magiccube.play")
+        self.assertEqual(st, "magiccube")
+        play.assert_called_once()
+
+    def test_start_game_button(self):
+        els = [el("Button", "开始游戏", x=16, y=754, w=361, h=48)]
+        with patch.object(state, "read", return_value=(els, "")), \
+                patch.object(state, "_recognizable", return_value=True), \
+                patch.object(state, "tap") as tap, \
+                patch.object(state.time, "sleep"):
+            old = state.LAST_BUNDLE.get("b"); state.LAST_BUNDLE["b"] = None
+            try:
+                st = quiet(state.drive_step)
+            finally:
+                state.LAST_BUNDLE["b"] = old
+        self.assertEqual(st, "start_game")
+        tap.assert_called_once()
 
 
 if __name__ == "__main__":

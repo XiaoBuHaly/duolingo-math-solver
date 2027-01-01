@@ -32,13 +32,23 @@ def _hit(kw, hl):
 
 
 def solve_current(els, src):
+    """按 (priority 大 → 关键词更长更具体 → 注册先) 选 handler。
+
+    同优先级时取最长命中关键词：否则 "how many hours"（solve_elapsed）会抢走
+    "how many hours is"（solve_hour_on_timeline）的英文题干。
+    """
     h = heading(els)
     hl = h.lower()
     print("HEADING:", h)
-    for _prio, _seq, kws, fn, topic in _REGISTRY:
+    best = None
+    for prio, seq, kws, fn, topic in _REGISTRY:
         for kw in kws:
             if _hit(kw, hl):
-                return fn(els, h)
+                score = (prio, len(kw) if isinstance(kw, str) else 0, -seq)
+                if best is None or score > best[0]:
+                    best = (score, fn)
+    if best is not None:
+        return best[1](els, h)
     return None
 
 

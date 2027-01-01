@@ -30,9 +30,62 @@ def ocr_blocks(path):
     out = subprocess.run(["apple-vision", "ocr", path, "--compact"], capture_output=True, text=True, timeout=30)
     return json.loads(out.stdout)["data"]["blocks"]
 
+def parse_money_text(txt):
+    """从 OCR 文本里解析金额。Vision 常把钞票上的 0 读成 O、5 读成 S、1 读成 l/I（如 "$O" "$508.50"）。"""
+    m = re.search(r"\$\s*([0-9OoIlS,.]+)", txt or "")
+    if not m:
+        return None
+    s = m.group(1).replace(",", "").replace(" ", "")
+    s = s.replace("O", "0").replace("o", "0").replace("I", "1").replace("l", "1").replace("S", "5")
+    try:
+        return float(s)
+    except Exception:
+        return None
+
+
+def _ocr_money_from_bill(path):
+    """裁剪绿色钞票 → 白字阈值二值化 → 放大 4x → OCR。
+
+    真机实测：Vision 直接读整屏/原始钞票会把白字 "$0" 读成 "$O" 或漏读；
+    二值化 + 4x 后能稳定读出 "$0" / "$508.50"。（需要 PIL + numpy，缺了就返回 None 走老方法）
+    """
+    try:
+        from PIL import Image, ImageOps
+        import numpy as np
+    except Exception:
+        return None
+    try:
+        im = Image.open(path).convert("RGB")
+        a = np.asarray(im).astype(int)
+        H = a.shape[0]
+        g = (a[:, :, 1] > 150) & (a[:, :, 1] - a[:, :, 0] > 20) & (a[:, :, 1] - a[:, :, 2] > 60)
+        top = g[:int(H * 0.55), :]      # 钞票在上半屏；选项卡片的绿色小钞票在下半屏
+        ys, xs = np.where(top)
+        if len(xs) < 500:
+            return None
+        x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+        bill = im.crop((x0, y0, x1 + 1, y1 + 1))
+        arr = np.asarray(ImageOps.grayscale(bill))
+        thr = (arr > 180).astype(np.uint8) * 255
+        out = Image.fromarray(255 - thr).resize((bill.width * 4, bill.height * 4), Image.LANCZOS)
+        tmp = path + ".bill.png"
+        out.save(tmp)
+        blocks = ocr_blocks(tmp)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return parse_money_text(" ".join(b.get("text", "") for b in blocks))
+    except Exception:
+        return None
+
+
 def read_money():
     """OCR the money bill (upper-middle of screen). Returns float or None."""
     p = screenshot()
+    v = _ocr_money_from_bill(p)
+    if v is not None:
+        return v
     blocks = ocr_blocks(p)
     best = None
     best_area = -1.0

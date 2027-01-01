@@ -25,8 +25,8 @@ POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花�
               "subscribe", "purchase", "buy", "trial", "unlock", "renew", "upgrade", "invite", "share", "remind")
 # 底部大按钮「默认不点」：只有文案命中这些明确安全的词才会去点（白名单，防英文付费页等新文案）
 POPUP_ALLOW = ("继续", "关闭", "稍后", "下次再说", "以后再说", "暂不", "取消", "放弃", "领取", "知道了", "好的",
-               "别提醒了", "continue", "close", "later", "not now", "got it", "okay", "ok", "claim", "dismiss",
-               "skip", "no thanks")
+               "别提醒了", "打开宝箱", "continue", "close", "later", "not now", "got it", "okay", "ok", "claim",
+               "dismiss", "skip", "no thanks")
 # 弹窗关闭/放弃类按钮（「放弃我的折扣」「关闭」等）——优先于普通弹窗按钮，避免点到付费 CTA
 POPUP_CLOSE = ("关闭", "close", "放弃", "以后再说", "暂不", "取消")
 _LAST_DUMP = {"key": None, "t": 0}
@@ -130,6 +130,7 @@ def one_step(els=None, src=None):
         dump_error("unknown", els, src)
         return "unknown"
     if r is False:
+        dump_error("failed", els, src)
         return "failed"
     print("TAP check")
     tap(chk["cx"], chk["cy"])
@@ -193,6 +194,19 @@ def drive_step():
     cont = find_continue(els)
     if cont is not None:
         tap(cont["cx"], cont["cy"]); time.sleep(SETTLE_AFTER_CONTINUE); return "continue"
+    # 魔术方块（数学小游戏）：标题「把数字拖入框中，让每行、每列及对角线相加都等于 N」。
+    # 它有 challenge_check_button，必须在「题目 → one_step」之前拦，否则会被当 unknown 题。
+    if any(e["type"] == "StaticText" and "对角线" in ev(e) and re.search(r"等于\s*\d+", ev(e)) for e in els):
+        from .games import magiccube
+        print("  magiccube: auto-play")
+        if magiccube.play():
+            return "magiccube"
+    # 赚钱达人（数学小游戏）：标题「选择最有利的选项」，59 秒倒计时
+    if "选择最有利的选项" in heading(els):
+        from .games import moneymaker
+        print("  moneymaker: auto-play")
+        if moneymaker.play() is not None:
+            return "moneymaker"
     # question screen
     chk = find_check(els)
     if chk is not None and ev(chk) != "继续":
@@ -226,6 +240,10 @@ def drive_step():
         t = ev(e)
         if e["type"] == "Button" and "开始" in t and ("经验" in t or "复习" in t) and not _is_denied(t):
             print("  start button:", t); tap(e["cx"], e["cy"]); return "start_text"
+    # 小游戏开始页的「开始游戏」按钮
+    for e in els:
+        if e["type"] == "Button" and ev(e) == "开始游戏" and not _is_denied(ev(e)):
+            print("  start game button"); tap(e["cx"], e["cy"]); return "start_game"
     # popup buttons: prefer explicit dismiss/close buttons, then bottom primary buttons
     close_c = [e for e in els if e["type"] == "Button" and ev(e) and any(k in ev(e).lower() for k in POPUP_CLOSE)
                and not _is_denied(ev(e))]

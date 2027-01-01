@@ -112,6 +112,10 @@ python3 -m unittest discover -s tests -v  # 离线回归测试（无需手机/iC
 四张卡（Button）：数学填字(102,341) · 连线凑数大作战(290,341) · 赚钱达人(102,573) · 魔术方块(290,573)
 → 介绍页「开始游戏」(196,778) → 玩 → 结算「领取经验」(`session_complete_continue`) → 奖励弹窗（drive_step 过）→ 回列表（列表页 drive_step 会 unknown，正常）
 
+`drive_step` 已接入 4 个游戏的分发：数学填字（无 `challenge_check_button` + 标题「在空格中输入正确答案」）、连线凑数、
+**魔术方块**（StaticText 含「对角线」且「等于 N」——它有 `challenge_check_button`，分支放在「题目→one_step」之前）、
+**赚钱达人**（标题「选择最有利的选项」）；「开始游戏」按钮也有独立分支 `start_game`。
+
 ### 连线凑数大作战（owlgebra/games/connect.py）
 - 棋盘是自绘：无障碍树里只有「？？？」+ 全屏 Toolbar → `screenshot` → PIL crop(20,380,380,720) → 4×4 格中心 XS=[78,157,236,314]、YS=[428,509,591,673] → 每格裁中心 28×36 → 二值化(>110) → 模板匹配 `owlgebra/games/digits_tpl.py`（44 条，数字 1–9；ASCII 位图 '#'/'.' 36×28）；候选差 <0.012 时用 ±1px 位移容差复核（解决 6/8 混淆）
 - 标题：`连线相加结果为 N 的数字` / `连线相减结果为 N 的数字` / `找出相加后等于 N 的数字连线路径` → `state()` 里正则 `(?:结果为|等于)\s*(\d+)` + 相加/相减 → op
@@ -128,14 +132,16 @@ python3 -m unittest discover -s tests -v  # 离线回归测试（无需手机/iC
 ### 赚钱达人（owlgebra/games/moneymaker.py）
 - 59 s 倒计时；每轮两张选项卡（172×172），顶部钞票 = 当前金额（**图，树里没有**）
 - 选项形式：`+$N`/`-$N`（一张卡两行就相加）、`+P%`/`-P%`、`×N`、`× a/b`（树里拆成 `['×','5','3']`）
-- 做法：`read_money()` = screenshot → apple-vision OCR，取 bbox 中心 y>0.45 的 `$…`（钞票在上半屏）；只读一次，之后数学跟踪；每轮 `outcome()` 算两种选择的结果，挑大；`play()` 循环直到选项消失
-- 实测：一轮跑完 $18,862.98 与跟踪一致
+- 做法：`read_money()` 读起始金额，之后纯数学跟踪；每轮 `outcome()` 算两种选择的结果，挑大；`play()` 循环直到选项消失（倒计时归零）
+- **金额 OCR**：Vision 直接读钞票上的白字会读成 `$O` 或漏读 → 先 `_ocr_money_from_bill()`：上半屏绿色掩码找钞票 bbox → crop → 灰度 → `>180` 白字二值化 → 反色 → 放大 4x → OCR → `parse_money_text()`（O→0 / l→1 / S→5 归一）；失败才回退旧的整屏 OCR
+- 实测：整局自动打（drive_step 分发）通过，, 一局约 60–65 秒；10 局测试里结算金额与跟踪基本一致（最后一轮若撞倒计时归零会被截掉）
 
 ### 魔术方块（owlgebra/games/magiccube.py）
 - 标题「把数字拖入框中，让每行、每列及对角线相加都等于 N」→ 取 N
 - 3×3：已给数字是 Button，空格不在树里；格心 XS=[116,196,276]、YS=[280,360,440]；下方数字池 6 个 Button
 - 求解：池数字全排列填空格（≤720）→ 校验 3 行 3 列 2 对角线 == N
 - 执行：`drag`（数字池中心 → 格心，3 点 0.5s）→ 检查（`challenge_check_button`）→「好棒！」→「冲啊/继续」→ 领取经验
+- 真机已由 `drive_step` 自动分发通过（`magiccube` → continue → claim_xp）
 
 ## 关键实测数据（决定策略）
 

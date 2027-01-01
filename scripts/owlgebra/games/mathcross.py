@@ -76,13 +76,18 @@ def _placeholders(pat, assign):
 
 
 def _equation_ok(pat, assign):
-    """True/False for a fully assigned equation, None if it still has blanks / no '='."""
+    """True/False for a fully assigned equation, None if it still has blanks / no '='.
+
+    支持「a=b=c」这种多等号链式（一段段全部相等才算对；以前只按第一个 = 切，恒判 False）。
+    """
     s = render(pat, assign)
     if re.search(r"\{\d+,\d+\}", s) or "=" not in s:
         return None
-    lhs, rhs = s.split("=", 1)
-    l = calc(lhs); r = calc(rhs)
-    return l is not None and r is not None and l == r
+    parts = s.split("=")
+    vals = [calc(p) for p in parts]
+    if any(v is None for v in vals):
+        return False
+    return all(v == vals[0] for v in vals[1:])
 
 
 def solve(runs, grid):
