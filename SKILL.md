@@ -100,7 +100,8 @@ python3 -m unittest discover -s tests -v  # 离线回归测试（无需手机/iC
 - 所有 tap/drag 都带 `settle:false`（快了 ~1.3 s/次）；`FAST=True` 在 owlgebra/base.py 顶部
 - `parse_expr` 的 heading 过滤：cy<160 且 h≥20 的 StaticText 不算算式 token
 
-### 认识时间（`owlgebra/topics/grade2/time/time_reading.py`）
+### 认识时间（`owlgebra/topics/grade2/time/`：time_reading.py handler + clock_text.py 纯解析 + clock_vision.py 截图读钟/拖针）
+- 拆三层：`clock_text.py`（parse_cn_time / parse_clock_label / clock_to_minutes / fmt_time / elapsed_answer，无 numpy 依赖）；`clock_vision.py`（`_blue_comps` 按行 run+并查集 → `_disks` → `_hub_hand_pts` → `_hands_for_disk` / `_clock_state_tips`（numpy 向量化聚类）/ `_clocks_from_comps` / `_drag_hand_tip`）；`time_reading.py` 只留 handler（re-export 上面两模块的名字，match.py / pattern.py / tests 照旧 import 它）
 - 读钟 `_hub_hand_pts` 只取「从钟心向外延伸的指针蓝块」（连通块 `near/rmax ≤ 0.45`），**不要把外圈蓝色高亮数字（如蓝色「11」「12」）算进指针聚类**——否则 11:00 会读成 12:01
 - **拖针（标出以下时间）要处理时针联动**：时针会随分针转动（像真钟），`tgt_h = hh*30 + mm*0.5` 已含分钟偏移，但仍要「先调分 → 再调时 → 重新读屏核对两根针」最多 3 轮；判据 = 分针在目标 ±3°、时针 ±6°、且按两针读出时间 == 目标时间。**达不到返回 False（`one_step` 不点检查）**，绝不要带着误差提交
 - 「过了多少小时/分钟」同时识别中英文单位（How many hours/minutes），避免英文题把小时差当成分钟数
@@ -226,7 +227,7 @@ duolingo-math-solver/
 │   │   │   │   ├── add_sub_intro/     加减法入门（占位）
 │   │   │   │   ├── multi_add_sub/     多个数的加减运算（占位）
 │   │   │   │   ├── add_sub_500/       500 以内的加减运算（占位）
-│   │   │   │   ├── time/              认识时间 → time_reading.py（钟表题）
+│   │   │   │   ├── time/              认识时间 → time_reading.py（handler）＋ clock_text.py 纯解析 ＋ clock_vision.py 读钟/拖针
 │   │   │   │   └── measurement/       用直尺测量（占位）
 │   │   │   └── grade3/ grade4/ grade5/ grade6/ grade7(初一)/   占位（__init__.py 只有 docstring）
 │   │   └── games/               ★ 数学小游戏（独立一栏：不属于任何学习主题，跨主题都会出现）

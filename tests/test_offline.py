@@ -582,5 +582,38 @@ class GamesDispatchTest(unittest.TestCase):
         tap.assert_called_once()
 
 
+class ClockModuleSplitTest(unittest.TestCase):
+    def test_reexports_kept_for_other_modules(self):
+        # common/match.py 用 parse_time_text / parse_clock_label；common/pattern.py 用 solve_clock_pattern
+        from owlgebra.topics.grade2.time import time_reading as tr
+        for name in ("parse_time_text", "parse_clock_label", "solve_clock_pattern",
+                     "clock_to_minutes", "fmt_time", "parse_cn_time", "elapsed_answer",
+                     "_near", "_clock_state_tips", "_blue_comps", "_shot_clock"):
+            self.assertTrue(hasattr(tr, name), name)
+
+    def test_clock_text_is_pure(self):
+        # clock_text 不依赖图像库（import 它不应该要求 numpy/PIL 可用）
+        from owlgebra.topics.grade2.time import clock_text as ct
+        self.assertEqual(ct.parse_cn_time("十点一刻"), (10, 15))
+        self.assertEqual(ct.fmt_time(65), "1:05")
+        self.assertFalse(hasattr(ct, "np"))
+
+    def test_blue_comps_fast_matches_reference(self):
+        # 新实现（run-length + 并查集）与逐像素 BFS 在合成小图上结果一致
+        from owlgebra.topics.grade2.time import clock_vision as cv
+        np = cv.np
+        if np is None:
+            self.skipTest("numpy/PIL not available")
+        a = np.zeros((40, 40, 3), dtype=int)
+        a[5:15, 5:15, 2] = 255; a[5:15, 5:15, 0] = 0       # 100px 方块（蓝色）
+        a[20:23, 20:30, 2] = 255                            # 30px 小条（应被 <80 过滤）
+        a[30:36, 4:9, 2] = 255; a[30:36, 4:9, 0] = 0        # 30px 方块（过滤）
+        comps = cv._blue_comps(a, 0, 40)
+        self.assertEqual([c["n"] for c in comps], [100])
+        self.assertAlmostEqual(comps[0]["cx"], 9.5, places=3)
+        self.assertAlmostEqual(comps[0]["cy"], 9.5, places=3)
+        self.assertAlmostEqual(comps[0]["fill"], 1.0, places=3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
