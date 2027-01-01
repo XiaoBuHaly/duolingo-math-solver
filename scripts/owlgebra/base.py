@@ -10,7 +10,7 @@ __all__ = [
     "FAST", "AUTO_FOCUS_FIRST", "AUTO_FOCUS_VERIFY", "USE_TYPE", "SETTLE_AFTER_CONTINUE",
     "LAST_BUNDLE", "type_text", "tap", "drag", "read", "clean", "ev", "is_btn",
     "uniq_btns", "find_check", "find_continue", "heading", "tokens_above",
-    "fill_fields", "call", "page_source", "parse", "summary",
+    "fill_fields", "call", "page_source", "parse", "summary", "TapMissed",
 ]
 
 FAST = True
@@ -171,12 +171,25 @@ def fill_fields(els, fields, vals, use_type=None, auto_focus=None, verify=None, 
     return True
 
 
-def tap(x, y, quiet=True):
+class TapMissed(RuntimeError):
+    """strict 模式下 tap 回报未命中（hit=False / hit_warning）。"""
+
+
+def tap(x, y, quiet=True, strict=False):
+    """点一下。返回 result dict。
+
+    iCTRL 的 tap 结果里有 hit / hit_warning 字段：没点到元素时以前被静默丢弃。
+    现在：命中失败会打一行 [tap miss?] 日志；strict=True 时直接抛 TapMissed。
+    """
     params = {"x": int(x), "y": int(y)}
     if FAST:
         params["settle"] = False
     d = call("tap", params)
     r = d.get("result", d)
+    if isinstance(r, dict) and (r.get("hit") is False or r.get("hit_warning")):
+        print("  [tap miss?] (%d,%d) hit=%r hit_warning=%r" % (int(x), int(y), r.get("hit"), r.get("hit_warning")))
+        if strict:
+            raise TapMissed((x, y, r.get("hit"), r.get("hit_warning")))
     return r
 
 
@@ -264,5 +277,9 @@ def _recognizable(els):
                        "session_complete_continue", "tab_skill_tree"):
             return True
         if e["type"] == "Button" and ev(e) and e["cy"] > 600 and e["w"] > 200:
+            return True
+        # 只有一个小「关闭」按钮的弹窗（如 SUPER 付费墙刚弹出、内容未加载）也算可识别，
+        # 避免 drive_step 开头的 wait-for-recognizable 每轮空转 6 秒。
+        if e["type"] == "Button" and ev(e) in ("关闭", "close"):
             return True
     return False

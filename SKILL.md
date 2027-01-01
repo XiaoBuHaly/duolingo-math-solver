@@ -63,10 +63,12 @@ python3 -m unittest discover -s tests -v  # 离线回归测试（无需手机/iC
    - **路径页**：`path_lesson_start_button`（「开始 +N 经验」）/ `path_active_lesson` cell / Button「打开宝箱」
    - **结算**：`session_complete_continue`（领取经验）
    - **宝箱**：id `tiered_chest`（全屏 Button）→ tap(196,426)
-   - **弹窗**：底部大按钮（Button，w>200，cy>600，label 非空，**排除 POPUP_DENY**：跳级/宝石/购买/订阅/支付/充值/花费/能量/升级/立即购买/免费试用）→ tap；
-     只剩黑名单按钮时拒点并返回 `unknown`（防误点消费/不可逆操作）
+   - **弹窗**：底部大按钮（Button，w>200，cy>600，label 非空）**默认不点**——只有文案命中 `POPUP_ALLOW` 白名单
+     （继续/关闭/领取/下次再说/别提醒了/稍后/…，英文按单词边界）才 tap；命中 `POPUP_DENY`（跳级/宝石/购买/订阅/支付/充值/花费/能量/升级/立即购买/免费试用/订购/立省/开通/续费/super/邀请/提醒一下/分享 + 英文 subscribe/buy/purchase/trial/unlock/renew/upgrade/invite/share/remind）拒点；
+     其余未知名白名单外的大按钮一律不点并返回 `unknown`（连胜庆祝页 = 有「分享」小按钮 + 大号文案按钮时例外，点后者）。消费/邀请类操作永不自动点
    - 都不是 → 返回 `unknown`：停、打印 summary；runner 重试 5 次（每次 0.9 s）后退出 → 人工看
-   - **答错**：批改页文字含「不正确/你的答案/正确答案」或英文 "incorrect / your answer / correct answer:" → 记 `dump_error("wrong")` 后继续，返回状态 `wrong`；
+   - **答错**：批改页文字含「不正确/你的答案/正确答案：/正确答案是」或英文 "incorrect / your answer / correct answer:" → 记 `dump_error("wrong")` 后继续，返回状态 `wrong`；
+     注意不能用裸的「正确答案」——题干标题「选择正确答案/输入正确答案」会让答对也误报（one_step 里还会把标题文本本身排除出判定）
      runner 连续 3 次 `wrong` 自动停；`unknown` / `timeout` 也会 `dump_error` 存现场到 `scripts/debug_errors/<时间>_<tag>/`（screen.jpg + tree.txt + info.txt，log.txt 一行一条；只保留最新 200 份）
 4. 每步检查 `LAST_BUNDLE`（page_source 的 bundle_id）：不是多邻国 → `launch_app` 拉回前台（用户切去 Minis 时）
 

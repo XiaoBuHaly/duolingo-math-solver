@@ -13,12 +13,20 @@ from . import registry
 from duo import call, summary
 
 # 答错页的文案标记（中 + 英）
-_WRONG_CN = ("不正确", "你的答案", "正确答案")
+# 注意：中文别用裸的「正确答案」——题干标题「选择正确答案 / 输入正确答案 / 在空格中输入正确答案」
+# 会含这三个字，而批改页仍带着标题文本（历史 dump 可证），会被误判成答错。要求判定性措辞。
+_WRONG_CN = ("不正确", "你的答案", "正确答案：", "正确答案:", "正确答案是", "正确答案为")
 _WRONG_EN = ("incorrect", "correct answer:", "your answer", "not quite", "that's not right")
 
 # 通用弹窗按钮规则绝不自动点的词（消费/付费/跳级等不可逆或高代价操作）
 POPUP_DENY = ("跳级", "宝石", "购买", "订阅", "支付", "充值", "花费", "能量", "升级", "立即购买", "免费试用",
-              "订购", "立省", "开通", "续费", "super")
+              "订购", "立省", "开通", "续费", "super",
+              "邀请", "提醒一下", "分享",
+              "subscribe", "purchase", "buy", "trial", "unlock", "renew", "upgrade", "invite", "share", "remind")
+# 底部大按钮「默认不点」：只有文案命中这些明确安全的词才会去点（白名单，防英文付费页等新文案）
+POPUP_ALLOW = ("继续", "关闭", "稍后", "下次再说", "以后再说", "暂不", "取消", "放弃", "领取", "知道了", "好的",
+               "别提醒了", "continue", "close", "later", "not now", "got it", "okay", "ok", "claim", "dismiss",
+               "skip", "no thanks")
 # 弹窗关闭/放弃类按钮（「放弃我的折扣」「关闭」等）——优先于普通弹窗按钮，避免点到付费 CTA
 POPUP_CLOSE = ("关闭", "close", "放弃", "以后再说", "暂不", "取消")
 _LAST_DUMP = {"key": None, "t": 0}
@@ -28,6 +36,19 @@ def _is_denied(text):
     """付费/不可逆按钮匹配不区分大小写（如 SUPER / Super）。"""
     tl = (text or "").lower()
     return any(k.lower() in tl for k in POPUP_DENY)
+
+
+def _is_allowed(text):
+    """底部大按钮是否属于「明确安全可点」的白名单（英文词按单词边界匹配，防 ok 命中 look/book）。"""
+    tl = (text or "").lower()
+    for k in POPUP_ALLOW:
+        kl = k.lower()
+        if kl.isascii():
+            if re.search(r"(?<![a-z])" + re.escape(kl) + r"(?![a-z])", tl):
+                return True
+        elif kl in tl:
+            return True
+    return False
 
 
 def _looks_wrong(t):
@@ -120,9 +141,11 @@ def one_step(els=None, src=None):
         if cont3 is not None:
             txts3 = [ev(e) for e in els3 if e["type"] == "StaticText" and ev(e)]
             print("graded; tapping continue:", txts3[:6])
-            wrong = any(_looks_wrong(t) for t in txts3)
+            h3 = heading(els3)
+            wrong_txts = [t for t in txts3 if t != h3 and _looks_wrong(t)]
+            wrong = bool(wrong_txts)
             if wrong:
-                print("  !! wrong answer:", [t for t in txts3 if _looks_wrong(t)][:3])
+                print("  !! wrong answer:", wrong_txts[:3])
                 dump_error("wrong", els3, src3, " | ".join(txts3[:8]))
             tap(cont3["cx"], cont3["cy"])
             time.sleep(SETTLE_AFTER_CONTINUE)
@@ -164,7 +187,7 @@ def drive_step():
     # interstitial prompts with a CTA button (e.g. 错题回顾 "小布HALY冲鸭！")
     if not heading(els):
         for e in els:
-            if e["type"] == "Button" and ("冲鸭" in ev(e) or "开始" == ev(e)):
+            if e["type"] == "Button" and ("冲鸭" in ev(e) or "开始" == ev(e)) and not _is_denied(ev(e)):
                 print("  interstitial tap:", ev(e)); tap(e["cx"], e["cy"]); return "go"
     # grading continue
     cont = find_continue(els)
@@ -215,9 +238,19 @@ def drive_step():
     cand = [e for e in els if e["type"] == "Button" and e["w"] > 200 and e["cy"] > 600 and ev(e)
             and not _is_denied(ev(e))]
     if cand:
-        e = max(cand, key=lambda x: x["cy"])
-        print("  popup tap:", ev(e), e["cx"], e["cy"])
-        tap(e["cx"], e["cy"]); return "popup:" + ev(e)
+        safe = [e for e in cand if _is_allowed(ev(e))]
+        if safe:
+            e = max(safe, key=lambda x: x["cy"])
+            print("  popup tap:", ev(e), e["cx"], e["cy"])
+            tap(e["cx"], e["cy"]); return "popup:" + ev(e)
+        # 连胜庆祝页：有「分享」小按钮 + 一个大号个性化文案按钮（如「谁也挡不住小布HALY！」）→ 点后者继续
+        if any(x["type"] == "Button" and ev(x) == "分享" for x in els):
+            e = max(cand, key=lambda x: x["cy"])
+            print("  streak popup tap:", ev(e), e["cx"], e["cy"])
+            tap(e["cx"], e["cy"]); return "popup:" + ev(e)
+        print("  popup button not in allow-list; refusing to tap:", [ev(x) for x in cand])
+        print(summary(src))
+        return "unknown"
     denied = [ev(e) for e in els if e["type"] == "Button" and e["w"] > 200 and e["cy"] > 600 and ev(e)
               and _is_denied(ev(e))]
     if denied:

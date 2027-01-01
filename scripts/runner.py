@@ -9,7 +9,12 @@ from owlgebra import drive_step
 ICTRL_SH = os.environ.get("ICTRL_SH", "/root/.ictrl/bin/ictrl.sh")
 ICTRL = ["sh", ICTRL_SH]
 DUO = "com.duolingo.DuolingoMobile"
-RECOVER_ERRORS = (subprocess.TimeoutExpired, TimeoutError, ConnectionError, OSError, RuntimeError)
+import http.client
+import socket
+
+# 只有「连接/超时类」异常才值得重启 iCTRL 再试。RuntimeError 等是协议错误/代码 bug（如 MAC mismatch、
+# rpc 404、TypeError 写错），重启服务救不了，只会白等 1–3 分钟还误报成超时。
+RECOVER_ERRORS = (subprocess.TimeoutExpired, TimeoutError, socket.timeout, ConnectionError, http.client.HTTPException)
 
 def schema_ok(timeout=2):
     try:

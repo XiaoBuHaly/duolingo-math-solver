@@ -398,6 +398,93 @@ class StateSafetyTest(unittest.TestCase):
         self.assertTrue(state._looks_wrong("Correct answer: 7"))
         self.assertTrue(state._looks_wrong("你的答案"))
 
+    def test_chinese_question_titles_are_not_wrong_banners(self):
+        # 批改页仍带题干标题（历史 dump 可证）；这些标题里含「正确答案」三字，不能被当答错
+        for title in ("选择正确答案", "输入正确答案", "在空格中输入正确答案"):
+            self.assertFalse(state._looks_wrong(title), title)
+        for banner in ("不正确", "正确答案：3", "正确答案: 7", "正确答案是 7", "正确答案为 3"):
+            self.assertTrue(state._looks_wrong(banner), banner)
+
+    def test_english_paywall_buttons_are_never_tapped(self):
+        for label in ("Subscribe", "Start free trial", "Unlock now", "Buy now", "Renew", "Upgrade to Super",
+                      "Invite friends", "Share"):
+            els = [el("Button", label, x=40, y=650, w=310, h=70)]
+            st, tap = self.run_drive(els)
+            self.assertEqual(st, "unknown", label)
+            tap.assert_not_called()
+
+    def test_chinese_invite_and_remind_buttons_are_never_tapped(self):
+        for label in ("邀请星野小星野", "提醒一下", "分享"):
+            els = [el("Button", label, x=40, y=650, w=310, h=70)]
+            st, tap = self.run_drive(els)
+            self.assertEqual(st, "unknown", label)
+            tap.assert_not_called()
+
+    def test_whitelisted_dismiss_buttons_still_work(self):
+        for label in ("别提醒了", "下次再说", "稍后", "知道了"):
+            els = [el("Button", label, x=40, y=650, w=310, h=70)]
+            st, tap = self.run_drive(els)
+            self.assertEqual(st, "popup:" + label)
+            tap.assert_called_once()
+
+    def test_streak_page_cta_with_share_button_is_tapped(self):
+        els = [el("Button", "分享", x=14, y=754, w=51, h=48),
+               el("Button", "谁也挡不住小布HALY！", x=75, y=754, w=301, h=48)]
+        st, tap = self.run_drive(els)
+        self.assertTrue(st.startswith("popup:"), st)
+        tap.assert_called_once()
+
+    def test_unlisted_bottom_button_is_not_tapped(self):
+        els = [el("Button", "小布haly棒棒哒！", x=40, y=650, w=310, h=70)]
+        st, tap = self.run_drive(els)
+        self.assertEqual(st, "unknown")
+        tap.assert_not_called()
+
+
+class TapHitTest(unittest.TestCase):
+    def test_tap_warns_on_miss_and_strict_raises(self):
+        fake = {"result": {"message": "tapped", "hit": False, "hit_warning": "no element at point"}}
+        buf = io.StringIO()
+        with patch.object(base, "call", return_value=fake), redirect_stdout(buf):
+            r = base.tap(10, 20)
+        self.assertEqual(r.get("hit"), False)
+        self.assertIn("[tap miss?]", buf.getvalue())
+        with patch.object(base, "call", return_value=fake), redirect_stdout(io.StringIO()):
+            with self.assertRaises(base.TapMissed):
+                base.tap(10, 20, strict=True)
+
+    def test_tap_ok_does_not_warn(self):
+        fake = {"result": {"message": "tapped", "hit": True}}
+        buf = io.StringIO()
+        with patch.object(base, "call", return_value=fake), redirect_stdout(buf):
+            base.tap(10, 20, strict=True)
+        self.assertNotIn("tap miss", buf.getvalue())
+
+
+class ChoiceOptionsTest(unittest.TestCase):
+    def test_keypad_digit_buttons_are_not_options(self):
+        from owlgebra.topics.common.choice import _options
+        els = [
+            el("Button", "7", x=30, y=638, w=105, h=41),          # 数字键盘键（h≈41）
+            el("Button", "", x=16, y=520, w=170, h=120),          # 真选项 1
+            el("StaticText", "7", x=60, y=540, w=40, h=40),
+            el("Button", "", x=206, y=520, w=170, h=120),         # 真选项 2
+            el("StaticText", "8", x=250, y=540, w=40, h=40),
+        ]
+        opts = _options(els)
+        self.assertEqual([t for _, t in opts], ["7", "8"])
+        self.assertTrue(all(b["h"] >= 60 for b, _ in opts))
+
+
+class RunnerRecoverTest(unittest.TestCase):
+    def test_recover_errors_excludes_runtime_error(self):
+        import importlib
+        runner = importlib.import_module("runner")
+        self.assertNotIn(RuntimeError, runner.RECOVER_ERRORS)
+        self.assertNotIn(OSError, runner.RECOVER_ERRORS)
+        self.assertIn(TimeoutError, runner.RECOVER_ERRORS)
+        self.assertIn(ConnectionError, runner.RECOVER_ERRORS)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

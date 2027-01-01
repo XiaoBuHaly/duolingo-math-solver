@@ -9,16 +9,12 @@ from ...registry import register
 
 
 def _options(els):
-    """Answer buttons below the question: [(button, text)]."""
-    direct = [e for e in els if e["type"] == "Button" and 400 < e["cy"] < 760 and ev(e)]
-    if direct:
-        return [(e, ev(e)) for e in direct]
-    out = []
-    for b in [e for e in els if e["type"] == "Button" and 400 < e["cy"] < 760 and e["h"] >= 40]:
-        t = button_text(b, els)
-        if t:
-            out.append((b, t))
-    return out
+    """Answer buttons below the question: [(button, text)]。
+
+    复用 helpers.parse_options（要求 h>=60 / w>=80 / 排除 challenge_check_button），
+    避免把 cy 落在 400–760 的屏幕数字键盘键（h≈41）当成选项。
+    """
+    return [(b, t) for b, t in parse_options(els, ymin=400) if b["cy"] < 760]
 
 
 @register("选择正确答案", "select the answer", "choose the answer", "choose the correct", topic="算术")
